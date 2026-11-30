@@ -1,5 +1,5 @@
 """The operation catalogue is the single source for schemas and AI capabilities."""
-ENTITIES={'EMPLOYEE_TYPE':'employeeTypes','ATTRIBUTE':'attributeDefinitions','GROUP':'groups','SHIFT':'shifts','WORK_PATTERN':'workPatterns','PATTERN_RULE':'workPatternAssignmentRules','WEEK_PROFILE':'weekProfiles','AVAILABILITY':'availability','ALLOWED_SHIFTS':'allowedShifts','CONSTRAINT':'constraints','CONSTRAINT_SET':'constraintSets','POLICY':'policies','COVERAGE':'dutyRequirements','TEMPORAL_RULE':'temporalRules','SPACING_RULE':'spacingRules'}
+ENTITIES={'EMPLOYEE_TYPE':'employeeTypes','ATTRIBUTE':'attributeDefinitions','GROUP':'groups','SHIFT':'shifts','WORK_PATTERN':'workPatterns','PATTERN_RULE':'workPatternAssignmentRules','WEEK_PROFILE':'weekProfiles','AVAILABILITY':'availability','ALLOWED_SHIFTS':'allowedShifts','CONSTRAINT':'constraints','CONSTRAINT_SET':'constraintSets','POLICY':'policies','COVERAGE':'dutyRequirements','TEMPORAL_RULE':'temporalRules','SPACING_RULE':'spacingRules','ROTATION_RULE':'rotationRules'}
 def extend_changes(defs,scenario,obj,arr,enum,ref,s,id_,positive,date):
     variants=[]
     def op(name,fields,required):variants.append(obj({'op':enum(name),**fields},['op',*required]))

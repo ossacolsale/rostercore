@@ -1,0 +1,164 @@
+{
+  "format": "rostercore.operator-capabilities",
+  "schemaVersion": 1,
+  "icons": [
+    "calendar",
+    "download",
+    "edit",
+    "archive",
+    "check",
+    "spark",
+    "folder"
+  ],
+  "actions": {
+    "CALENDAR": {
+      "label": "Assignment calendar",
+      "icon": "calendar",
+      "targets": [
+        "calendar.view"
+      ],
+      "defaults": {
+        "view": [
+          "week",
+          "month",
+          "day",
+          "horizon"
+        ]
+      }
+    },
+    "PRINT": {
+      "label": "Print or export calendar",
+      "icon": "download",
+      "targets": [
+        "print.period",
+        "print.preview"
+      ],
+      "defaults": {
+        "period": [
+          "WEEK",
+          "MONTH",
+          "HORIZON"
+        ],
+        "layout": [
+          "WEEK",
+          "MONTH",
+          "GRID",
+          "PERSON"
+        ],
+        "orientation": [
+          "AUTO",
+          "PORTRAIT",
+          "LANDSCAPE"
+        ],
+        "compactHeader": "boolean",
+        "monthPerPage": "boolean",
+        "business": "string",
+        "employeeIds": "ids",
+        "shiftIds": "ids",
+        "showAbsences": "boolean",
+        "showRest": "boolean",
+        "showClosuresAndHolidays": "boolean",
+        "paper": [
+          "A4",
+          "A3"
+        ],
+        "mode": [
+          "COMPACT",
+          "COMPLETE"
+        ],
+        "showPublishedDate": "boolean",
+        "showRevision": "boolean"
+      }
+    },
+    "ABSENCE": {
+      "label": "Record leave or absence",
+      "icon": "edit",
+      "targets": [
+        "absence.person",
+        "absence.start",
+        "absence.end",
+        "absence.review"
+      ],
+      "defaults": {}
+    },
+    "GENERATE": {
+      "label": "Calculate new shifts",
+      "icon": "calendar",
+      "targets": [
+        "generation.start",
+        "generation.end",
+        "generation.review"
+      ],
+      "defaults": {
+        "days": "number"
+      }
+    },
+    "EXTEND": {
+      "label": "Extend planning",
+      "icon": "calendar",
+      "targets": [
+        "generation.start",
+        "generation.end",
+        "generation.review"
+      ],
+      "defaults": {
+        "days": "number"
+      }
+    },
+    "REGENERATE": {
+      "label": "Regenerate future shifts",
+      "icon": "calendar",
+      "targets": [
+        "regeneration.start",
+        "regeneration.review"
+      ],
+      "defaults": {}
+    },
+    "ARCHIVE": {
+      "label": "Previous calendars",
+      "icon": "archive",
+      "targets": [
+        "archive.list"
+      ],
+      "defaults": {}
+    },
+    "PUBLISH": {
+      "label": "Publish calendar",
+      "icon": "check",
+      "targets": [
+        "publication.review"
+      ],
+      "defaults": {}
+    },
+    "COMPLETE": {
+      "label": "Confirm completed work",
+      "icon": "check",
+      "targets": [
+        "completion.date"
+      ],
+      "defaults": {}
+    },
+    "BACKUP": {
+      "label": "Workspace and backups",
+      "icon": "folder",
+      "targets": [
+        "backup.controls"
+      ],
+      "defaults": {}
+    },
+    "AI_RULES": {
+      "label": "Change rules with AI",
+      "icon": "spark",
+      "targets": [
+        "ai.request",
+        "ai.export",
+        "ai.reply"
+      ],
+      "defaults": {}
+    }
+  },
+  "conditions": {
+    "CONTINUE": "The operator explicitly advances after reviewing the control.",
+    "VALID_INPUT": "Advance on a changed, valid, nonempty field. The operator may also continue."
+  }
+}

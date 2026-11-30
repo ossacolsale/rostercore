@@ -296,5 +296,6 @@ void validate(const Json &j) {
   if (j["search"]["deterministic"] && j["search"]["workers"] != 1)
     fail("DETERMINISM", "/search/workers",
          "Deterministic mode requires one worker");
+  validateRotations(s);
 }
 } // namespace rostercore

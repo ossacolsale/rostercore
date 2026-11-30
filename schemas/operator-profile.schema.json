@@ -1,0 +1,1313 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "format": {
+      "enum": [
+        "rostercore.operator-profile"
+      ]
+    },
+    "schemaVersion": {
+      "enum": [
+        1
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96
+    },
+    "initialAction": {
+      "enum": [
+        "CALENDAR",
+        "PRINT",
+        "ABSENCE",
+        "GENERATE",
+        "EXTEND",
+        "REGENERATE",
+        "ARCHIVE",
+        "PUBLISH",
+        "COMPLETE",
+        "BACKUP",
+        "AI_RULES"
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 11,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "CALENDAR"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "view": {
+                    "enum": [
+                      "week",
+                      "month",
+                      "day",
+                      "horizon"
+                    ]
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "calendar.view"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "properties": {
+                            "completion": {
+                              "enum": [
+                                "CONTINUE"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "PRINT"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "period": {
+                    "enum": [
+                      "WEEK",
+                      "MONTH",
+                      "HORIZON"
+                    ]
+                  },
+                  "layout": {
+                    "enum": [
+                      "WEEK",
+                      "MONTH",
+                      "GRID",
+                      "PERSON"
+                    ]
+                  },
+                  "orientation": {
+                    "enum": [
+                      "AUTO",
+                      "PORTRAIT",
+                      "LANDSCAPE"
+                    ]
+                  },
+                  "compactHeader": {
+                    "type": "boolean"
+                  },
+                  "monthPerPage": {
+                    "type": "boolean"
+                  },
+                  "business": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "employeeIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "^[A-Za-z0-9_@.:-]+$"
+                    },
+                    "uniqueItems": true
+                  },
+                  "shiftIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "^[A-Za-z0-9_@.:-]+$"
+                    },
+                    "uniqueItems": true
+                  },
+                  "showAbsences": {
+                    "type": "boolean"
+                  },
+                  "showRest": {
+                    "type": "boolean"
+                  },
+                  "showClosuresAndHolidays": {
+                    "type": "boolean"
+                  },
+                  "paper": {
+                    "enum": [
+                      "A4",
+                      "A3"
+                    ]
+                  },
+                  "mode": {
+                    "enum": [
+                      "COMPACT",
+                      "COMPLETE"
+                    ]
+                  },
+                  "showPublishedDate": {
+                    "type": "boolean"
+                  },
+                  "showRevision": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "print.period",
+                            "print.preview"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "properties": {
+                            "completion": {
+                              "enum": [
+                                "CONTINUE"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "ABSENCE"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "absence.person",
+                            "absence.start",
+                            "absence.end",
+                            "absence.review"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "absence.person",
+                                  "absence.start",
+                                  "absence.end"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "GENERATE"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 93
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "generation.start",
+                            "generation.end",
+                            "generation.review"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "generation.start",
+                                  "generation.end"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "EXTEND"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 93
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "generation.start",
+                            "generation.end",
+                            "generation.review"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "generation.start",
+                                  "generation.end"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "REGENERATE"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "regeneration.start",
+                            "regeneration.review"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "regeneration.start"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "ARCHIVE"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "archive.list"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "properties": {
+                            "completion": {
+                              "enum": [
+                                "CONTINUE"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "PUBLISH"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "publication.review"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "properties": {
+                            "completion": {
+                              "enum": [
+                                "CONTINUE"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "COMPLETE"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "completion.date"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "completion.date"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "BACKUP"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "backup.controls"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "properties": {
+                            "completion": {
+                              "enum": [
+                                "CONTINUE"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "AI_RULES"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "enum": [
+                  "calendar",
+                  "download",
+                  "edit",
+                  "archive",
+                  "check",
+                  "spark",
+                  "folder"
+                ]
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "guide": {
+                "type": "object",
+                "properties": {
+                  "launch": {
+                    "enum": [
+                      "AUTO",
+                      "ON_REQUEST"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "enum": [
+                            "ai.request",
+                            "ai.export",
+                            "ai.reply"
+                          ]
+                        },
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "completion": {
+                          "enum": [
+                            "CONTINUE",
+                            "VALID_INPUT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "instruction",
+                        "completion"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "completion": {
+                                "enum": [
+                                  "VALID_INPUT"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "target": {
+                                "enum": [
+                                  "ai.request"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "launch",
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "format",
+    "schemaVersion",
+    "name",
+    "initialAction",
+    "actions"
+  ],
+  "additionalProperties": false
+}

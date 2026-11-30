@@ -17,7 +17,8 @@ const std::map<std::string, std::string> entities = {
     {"POLICY", "policies"},
     {"COVERAGE", "dutyRequirements"},
     {"TEMPORAL_RULE", "temporalRules"},
-    {"SPACING_RULE", "spacingRules"}};
+    {"SPACING_RULE", "spacingRules"},
+    {"ROTATION_RULE", "rotationRules"}};
 void reject(std::string code, std::string message) {
   throw Error(code, "/operations", message);
 }

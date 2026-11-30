@@ -6,7 +6,7 @@ def load(name):return json.loads((EX/name).read_text())
 def base():return load('01-create-scenario.json')
 def apply(s,doc,dry=False):return engine.call('change-set',s,doc,*([] if dry else ['--apply']))
 class ChangeSets(unittest.TestCase):
- def test_all_seven_examples_validate_and_apply(self):
+ def test_all_packaged_examples_validate_and_apply(self):
   s=base();self.assertEqual(engine.call('validate',s)['status'],'VALID');self.assertEqual(engine.call('solve',s)['status'],'OPTIMAL')
   for file in sorted(EX.glob('*.json'))[1:]:
    doc=json.loads(file.read_text());r=apply(s,doc);self.assertEqual(r['status'],'IMPORTED',(file,r));self.assertEqual(engine.call('validate',r['scenario'])['status'],'VALID')

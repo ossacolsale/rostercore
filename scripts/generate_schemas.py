@@ -50,6 +50,11 @@ hr = obj({'format':enum('rostercore.hr-events'),'schemaVersion':enum(1),'events'
 result = obj({'format':enum('rostercore.result'),'schemaVersion':enum(1),'status':enum('VALIDATION_ERROR','MODEL_INVALID','INFEASIBLE','FEASIBLE','OPTIMAL','UNKNOWN','VALID','VERIFIED','IMPORTED','PREVIEW','CONSOLIDATED','CONTEXT'),'diagnostics':arr(obj({'code':s,'path':{'type':'string'},'message':{'type':'string'}},['code','path','message'])),'metadata':{'type':'object'},'assignments':arr(ref('assignment')),'calendarStates':{'type':'array'},'fairness':{'type':'array'},'phases':{'type':'array'},'scenario':{'type':'object'},'preview':{'type':'object'},'context':{'type':'object'}},['format','schemaVersion','status','diagnostics'])
 from evolution_schema import extend
 extend(defs,scenario,policy,hr,result,obj,arr,enum,ref,s,id_,integer,positive,date,ids,label)
+scenario['properties']['calendar']['properties']['excludedWeekProfileIds'] = ids
+from operator_schema import write_operator_schema
+write_operator_schema(ROOT, obj, enum, label, ids)
+from rotation_schema import extend_rotation
+extend_rotation(defs, scenario, result, obj, arr, enum, ref, s, id_, integer, date, ids, label)
 from reliability_schema import extend_reliability
 reliability_documents=extend_reliability(defs,scenario,policy,hr,result,obj,arr,enum,ref,s,id_,integer,positive,date,ids,label)
 contexts=obj({'format':enum('rostercore.history-contexts'),'schemaVersion':enum(1),'scenarios':arr(ref('historicalScenario'))},['format','schemaVersion','scenarios'])

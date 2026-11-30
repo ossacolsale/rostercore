@@ -228,6 +228,8 @@ void publish(Json &s, Json &a, Json &catalogue, const std::string &at) {
     r.erase("fairness");
     r.erase("quality");
     r.erase("workload");
+    r.erase("rotations");
+    r.erase("phases");
     for (auto key :
          {"assignments", "coverage", "calendarStates", "calendarDays"})
       if (r.contains(key)) {
@@ -307,6 +309,17 @@ void complete(Json &s, Json &a, const std::string &through,
     (void)key;
     s["history"]["fairnessSnapshots"].push_back(value);
   }
+  auto rotations = s["history"].value("rotationSnapshots", Json::array());
+  for (const auto &snapshot : incoming.value("rotationSnapshots", Json::array())) {
+    auto existing = std::find_if(rotations.begin(), rotations.end(), [&](const Json &row) {
+      return row["ruleId"] == snapshot["ruleId"] && row["fingerprint"] == snapshot["fingerprint"] &&
+             row["date"] == snapshot["date"];
+    });
+    ensure(existing == rotations.end() || *existing == snapshot, "ROTATION_HISTORY",
+           "Consolidated combinations differ from the original dated archive.");
+    if (existing == rotations.end()) rotations.push_back(snapshot);
+  }
+  if (!rotations.empty()) s["history"]["rotationSnapshots"] = rotations;
   int stop = std::max(day(through), s["history"].contains("through")
                                         ? day(s["history"]["through"])
                                         : day(through));

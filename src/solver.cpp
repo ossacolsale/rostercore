@@ -346,6 +346,38 @@ struct Compiler {
                      [&](const Stage &a, const Stage &b) {
                        return priority(a) < priority(b);
                      });
+    auto rotation = s.source.value("rotationRules", Json::array());
+    std::sort(rotation.begin(), rotation.end(), [](const Json &a, const Json &b) {
+      return std::tie(a["priority"], a["id"]) < std::tie(b["priority"], b["id"]);
+    });
+    size_t rotationLimit = rotationOccurrenceLimit;
+    for (const auto &rule : rotation) {
+      std::map<RotationKey, LinearExpr> counts;
+      for (int d : s.days)
+        for (const auto &profile : s.weekOptions(d).value("profileIds", Json::array())) {
+          auto occurrences = rotationOccurrences(s, rule, d, profile, rotationLimit);
+          rotationLimit -= occurrences.size();
+          for (const auto &occurrence : occurrences) {
+            std::vector<BoolVar> required{week(d, profile)};
+            for (const auto &member : occurrence.conditions) {
+              LinearExpr assigned;
+              for (int shift : member.shifts)
+                assigned += x.at({member.employee, d, shift});
+              required.push_back(atom(assigned, "GE", 1));
+            }
+            counts[occurrence.members] += conjunction(required);
+          }
+        }
+      auto history = rotationHistory(s, rule);
+      LinearExpr repetitions;
+      for (const auto &[key, count] : counts) {
+        repetitions += count;
+        if (!history.contains(key))
+          repetitions -= atom(count, "GE", 1);
+      }
+      stages.push_back({"rotation:" + rule["id"].get<std::string>(),
+                        "COMBINATION_REPETITIONS", repetitions, 1});
+    }
     if (stable &&
         s.source["replanning"]["stabilityPriority"] == "AFTER_FAIRNESS")
       stages.push_back(stability());
@@ -480,6 +512,19 @@ Json verify(const Json &scenario, const Json &result) {
     if (result.contains("fairness") && result["fairness"] != f.report)
       violation("FAIRNESS_MISMATCH",
                 "Reported quotas/debts do not match independent replay");
+    auto rotations = rotationReport(s, result["assignments"]);
+    if (!rotations.empty()) out["rotations"] = rotations;
+    if (result.contains("rotations") && result["rotations"] != rotations)
+      violation("ROTATION_MISMATCH", "Combination counts differ from independent replay");
+    for (const auto &phase : result.value("phases", Json::array()))
+      if (phase["metric"] == "COMBINATION_REPETITIONS" && phase.contains("valueScaled")) {
+        bool matched = false;
+        for (const auto &rotation : rotations)
+          matched |= phase["policyId"] == "rotation:" + rotation["ruleId"].get<std::string>() &&
+                     phase["valueScaled"] == rotation["repetitions"];
+        if (!matched)
+          violation("ROTATION_MISMATCH", "Rotation objective value differs from independent replay");
+      }
   }
   return out;
 }
@@ -736,6 +781,8 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     out["coverage"] = scheduleCoverage(s, out["assignments"], choices);
     out["fairness"] = fairness(s, out["assignments"]).report;
     out["workload"] = workloadReport(s, out["assignments"]);
+    auto rotations = rotationReport(s, out["assignments"]);
+    if (!rotations.empty()) out["rotations"] = std::move(rotations);
     auto checkedResult = verify(j, out);
     if (checkedResult["status"] != "VERIFIED") {
       out["status"] = "MODEL_INVALID";
@@ -794,6 +841,8 @@ Json improve(const Json &current, const Json &request) {
          newFairness = fairness(b, result["assignments"]).report;
     auto priorWork = workloadReport(a, previous["assignments"]),
          newWork = workloadReport(b, result["assignments"]);
+    auto priorRotations = rotationReport(a, previous["assignments"]),
+         newRotations = rotationReport(b, result["assignments"]);
     bool decided = false;
     for (auto &phase : result["phases"]) {
       std::string policy = phase["policyId"], metric = phase["metric"];
@@ -809,6 +858,13 @@ Json improve(const Json &current, const Json &request) {
             found = true;
           }
         }
+      } else if (metric == "COMBINATION_REPETITIONS") {
+        for (size_t i = 0; i < priorRotations.size(); ++i)
+          if ("rotation:" + priorRotations[i]["ruleId"].get<std::string>() == policy) {
+            before = Rational(priorRotations[i]["repetitions"]);
+            after = Rational(newRotations[i]["repetitions"]);
+            found = true;
+          }
       } else {
         for (size_t i = 0; i < priorFairness.size(); ++i)
           if (priorFairness[i]["policyId"] == policy &&
