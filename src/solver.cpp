@@ -12,6 +12,17 @@ namespace rostercore {
 namespace {
 using namespace operations_research;
 using namespace operations_research::sat;
+
+void enableParallelSearch(CpModelProto &model, int workers) {
+  if (workers <= 1)
+    return;
+  // CP-SAT forces one worker when the proto has assumptions. These literals
+  // must be true in every solve, so enforce them as ordinary hard constraints.
+  for (int literal : model.assumptions())
+    model.add_constraints()->mutable_bool_and()->add_literals(literal);
+  model.clear_assumptions();
+}
+
 struct Compiler {
   const Scenario &s;
   CpModelBuilder model;
@@ -687,6 +698,7 @@ static Json solveSeeded(const Json &j, const Json &hint,
   operations_research::sat::CpSolverResponse incumbent;
   bool hasSolution = false, allOptimal = true;
   double budget = j["search"]["maxTimeSeconds"];
+  const int workers = j["search"]["workers"];
   for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
     auto stage = stages[stageIndex];
     double remaining = budget - elapsed();
@@ -702,10 +714,11 @@ static Json solveSeeded(const Json &j, const Json &hint,
     operations_research::sat::SatParameters parameters;
     parameters.set_max_time_in_seconds(remaining);
     parameters.set_random_seed(j["search"]["seed"]);
-    parameters.set_num_search_workers(j["search"]["workers"]);
+    parameters.set_num_workers(workers);
     parameters.set_log_search_progress(false);
-    auto r = operations_research::sat::SolveWithParameters(c.model.Build(),
-                                                           parameters);
+    auto model = c.model.Build();
+    enableParallelSearch(model, workers);
+    auto r = operations_research::sat::SolveWithParameters(model, parameters);
     auto status = operations_research::sat::CpSolverStatus_Name(r.status());
     Json phase = {{"policyId", stage.policyId},
                   {"metric", stage.metric},
@@ -727,9 +740,14 @@ static Json solveSeeded(const Json &j, const Json &hint,
     if (r.status() == operations_research::sat::CpSolverStatus::INFEASIBLE) {
       out["status"] = "INFEASIBLE";
       Json core = Json::array();
-      for (auto index : r.sufficient_assumptions_for_infeasibility())
-        if (c.assumptionLabels.contains(index))
-          core.push_back(c.assumptionLabels.at(index));
+      if (workers > 1) {
+        for (const auto &[index, label] : c.assumptionLabels)
+          core.push_back(label);
+      } else {
+        for (auto index : r.sufficient_assumptions_for_infeasibility())
+          if (c.assumptionLabels.contains(index))
+            core.push_back(c.assumptionLabels.at(index));
+      }
       out["diagnostics"].push_back(
           {{"code", "HARD_CONFLICT"},
            {"path", "/constraints"},
@@ -1018,9 +1036,11 @@ Json verifyQuality(const Json &j, const Json &result, double budget) {
     }
     constraint->add_domain(std::numeric_limits<int64_t>::min());
     constraint->add_domain(value - 1 - stage.value.constant());
+    const int workers = j["search"]["workers"];
+    enableParallelSearch(probe, workers);
     operations_research::sat::SatParameters parameters;
     parameters.set_max_time_in_seconds(remaining);
-    parameters.set_num_search_workers(j["search"]["workers"]);
+    parameters.set_num_workers(workers);
     parameters.set_random_seed(j["search"]["seed"]);
     auto response =
         operations_research::sat::SolveWithParameters(probe, parameters);

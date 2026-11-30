@@ -69,7 +69,14 @@ class Acceptance(unittest.TestCase):
   s['constraints']=[{'id':'force-ge','expression':atom(4,'GE','regular')}];s['baseConstraintIds']=['force-ge'];r=self.solved(s);self.assertEqual(sum(a['shiftId']=='regular' for a in r['assignments']),4)
   base['children'].reverse();s['policies'][0]['constraints'][0]['expression']=base;self.solved(s)
  def test_10_understaffing(self):
-  s=scenario(3);s['policies'][0]['constraints'][0]['expression']=atom(4);r=invoke('solve',s);self.assertEqual(r['status'],'INFEASIBLE');self.assertIn('HARD_CONFLICT',str(r))
+  s=scenario(3)
+  s['policies'][0]['constraints'][0]['expression']=atom(4)
+  for workers in (1, 2):
+   with self.subTest(workers=workers):
+    s['search'].update(workers=workers, deterministic=workers == 1)
+    r=invoke('solve',s)
+    self.assertEqual(r['status'],'INFEASIBLE')
+    self.assertIn('HARD_CONFLICT',str(r))
  def test_11_multiple_policies(self):
   s=scenario(3,end='2026-01-29');p=copy.deepcopy(s['policies'][0]);p.update(id='regular-policy',constraints=[]);p['objective'].update(id='regular-objective',shiftIds=['regular'],priority=1);s['policies'].append(p);r=self.solved(s);self.assertEqual(len(r['fairness']),2)
  def test_12_priority_and_ties(self):
