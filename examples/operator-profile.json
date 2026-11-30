@@ -1,0 +1,35 @@
+{
+  "format": "rostercore.operator-profile",
+  "schemaVersion": 1,
+  "name": "Farmacia · attività quotidiane",
+  "initialAction": "CALENDAR",
+  "actions": [
+    { "id": "CALENDAR", "label": "Visualizza turni", "defaults": { "view": "month" } },
+    {
+      "id": "PRINT", "label": "Stampa il mese",
+      "defaults": { "period": "MONTH", "layout": "GRID", "orientation": "LANDSCAPE", "compactHeader": true, "monthPerPage": true, "business": "Farmacia principale" },
+      "guide": { "launch": "ON_REQUEST", "steps": [
+        { "target": "print.period", "instruction": "Scegli il mese da stampare.", "completion": "CONTINUE" },
+        { "target": "print.preview", "instruction": "Controlla l’anteprima prima di salvare il PDF.", "completion": "CONTINUE" }
+      ] }
+    },
+    {
+      "id": "ABSENCE", "label": "Ferie e assenze",
+      "guide": { "launch": "AUTO", "steps": [
+        { "target": "absence.person", "instruction": "Scegli la persona che sarà assente.", "completion": "VALID_INPUT" },
+        { "target": "absence.start", "instruction": "Indica il primo giorno di assenza.", "completion": "VALID_INPUT" },
+        { "target": "absence.end", "instruction": "Indica anche l’ultimo giorno di assenza.", "completion": "VALID_INPUT" },
+        { "target": "absence.review", "instruction": "Fai clic su Anteprima e verifica la modifica prima di confermarla.", "completion": "CONTINUE" }
+      ] }
+    },
+    { "id": "GENERATE" }, { "id": "EXTEND" }, { "id": "REGENERATE" }, { "id": "ARCHIVE" },
+    { "id": "PUBLISH" }, { "id": "COMPLETE" }, { "id": "BACKUP" },
+    {
+      "id": "AI_RULES", "guide": { "launch": "ON_REQUEST", "steps": [
+        { "target": "ai.request", "instruction": "Scrivi in poche parole la regola che vuoi cambiare.", "completion": "VALID_INPUT" },
+        { "target": "ai.export", "instruction": "Copia o scarica il pacchetto. Usalo in una nuova conversazione con il tuo assistente AI.", "completion": "CONTINUE" },
+        { "target": "ai.reply", "instruction": "Carica il JSON ricevuto e controlla l’anteprima prima di confermare.", "completion": "CONTINUE" }
+      ] }
+    }
+  ]
+}

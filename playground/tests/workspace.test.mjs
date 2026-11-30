@@ -2,11 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { access, readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { hostSearchWorkers } from "../search-resources.mjs";
 
 const document = (name) => readFile(new URL(`../../AI_EXAMPLES/${name}.json`, import.meta.url), "utf8").then(JSON.parse);
+const operatorProfile = () => readFile(new URL("../../examples/operator-profile.json", import.meta.url), "utf8").then(JSON.parse);
 const version = ({ id, revision, session }) => ({ id, revision, session });
 const payload = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 async function call(base, pathname, body) {
@@ -173,4 +177,115 @@ test("two LAN clients use TLS and a stale reviewed modification cannot overwrite
   assert.equal(latest.revision, b.revision + 1);
   assert.deepEqual(latest.scenario.appliedChangeSets.map(({ id }) => id), [[first, second][winner].id]);
   assert.deepEqual(latest.scenario.history, a.scenario.history);
+  const preconfigured = await start(t, { ROSTERCORE_PORTABLE_DIR: dir, ROSTERCORE_CLIENT_URL: host.url,
+    ROSTERCORE_CLIENT_TOKEN: token, ROSTERCORE_CLIENT_CA: cert });
+  assert.equal((await call(preconfigured.url, "/api/workspace/location")).data.mode, "CLIENT");
+  const profile = await operatorProfile();
+  const applied = await command(two.url, latest, "operator-profile", { document: profile, apply: true });
+  assert.equal(applied.data.result.status, "IMPORTED");
+  assert.deepEqual((await workspace(preconfigured.url)).operatorProfile, profile);
+  const initial = await workspace(one.url);
+  const same = await workspace(preconfigured.url);
+  const calculations = await Promise.all([
+    command(one.url, initial, "solve", { searchMode: "AUTO" }),
+    command(preconfigured.url, same, "solve", { searchMode: "AUTO" }),
+  ]);
+  assert.deepEqual(calculations.map((item) => item.status).sort(), [200, 429]);
+  const calculated = calculations.find((item) => item.status === 200).data;
+  assert.ok(["OPTIMAL", "FEASIBLE"].includes(calculated.result.status), JSON.stringify(calculated.result));
+  assert.equal(calculated.result.metadata.search.workers, hostSearchWorkers().workers);
+  assert.deepEqual(calculated.workspace.scenario.search, initial.scenario.search);
+});
+
+test("portable setup initializes once, profile updates leave native history and archives unchanged, and backups restore it", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "rostercore-portable-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = path.join(directory, "rostercore.setup.json");
+  const database = path.join(directory, "RosterCore.sqlite");
+  const profile = await operatorProfile();
+  const setup = { format: "rostercore.setup", schemaVersion: 1, scenario: await document("01-create-scenario"), operatorProfile: profile };
+  await writeFile(source, JSON.stringify(setup));
+  const portable = await start(t, { ROSTERCORE_PORTABLE_DIR: directory });
+  assert.deepEqual((await call(portable.url, "/api/workspace/setup")).data, setup);
+  const empty = await workspace(portable.url);
+  const preview = await command(portable.url, empty, "setup", { document: setup, apply: false });
+  assert.equal(preview.data.result.status, "PREVIEW", JSON.stringify(preview.data));
+  await assert.rejects(access(database), { code: "ENOENT" });
+  const applied = await command(portable.url, empty, "setup", { document: setup, apply: true });
+  assert.equal(applied.data.result.status, "IMPORTED");
+  assert.match(await readFile(database, { encoding: "latin1" }), /^SQLite format 3/);
+  const ready = applied.data.workspace;
+  const invalid = structuredClone(profile);
+  invalid.actions[0].guide = { launch: "AUTO", steps: [{ target: "absence.person", instruction: "Pick", completion: "CONTINUE" }] };
+  const rejected = await command(portable.url, ready, "operator-profile", { document: invalid, apply: true });
+  assert.equal(rejected.data.result.status, "VALIDATION_ERROR");
+  const restarted = await start(t, { ROSTERCORE_PORTABLE_DIR: directory });
+  const reopened = await workspace(restarted.url);
+  assert.deepEqual(reopened.operatorProfile, profile);
+  assert.equal((await call(restarted.url, "/api/workspace/setup")).data, null);
+  assert.equal((await command(restarted.url, reopened, "setup", { document: setup, apply: true })).status, 400);
+  const updated = await command(restarted.url, reopened, "operator-profile", { document: { ...profile, name: "Updated" }, apply: true });
+  const snapshot = updated.data.workspace;
+  assert.deepEqual(snapshot.scenario, reopened.scenario);
+  assert.deepEqual(snapshot.archives, reopened.archives);
+  const backup = await command(restarted.url, snapshot, "archives", { document: {
+    operation: "BACKUP", createdAt: "2026-11-30T00:00:00Z", dryRun: false,
+  } });
+  const recovered = await start(t, { ROSTERCORE_WORKSPACE: ":memory:" });
+  const restore = await command(recovered.url, await workspace(recovered.url), "application-backup",
+    { document: backup.data.result.document, apply: true });
+  assert.equal(restore.data.result.status, "RESTORED", JSON.stringify(restore.data));
+  assert.equal(restore.data.workspace.operatorProfile.name, "Updated");
+  assert.deepEqual(restore.data.workspace.scenario, reopened.scenario);
+});
+
+test("a 0.7 SQLite workspace migrates without rewriting its scenario or revision", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "rostercore-migrate-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "legacy.sqlite");
+  const candidate = await document("01-create-scenario");
+  const sqlite = new DatabaseSync(file);
+  sqlite.exec(`PRAGMA application_id = 1380930388; PRAGMA user_version = 1;
+    CREATE TABLE workspace (singleton INTEGER PRIMARY KEY, id TEXT, revision INTEGER, scenario TEXT, archives TEXT, active_archive_id TEXT);
+    CREATE TABLE scenario_revisions (workspace_revision INTEGER PRIMARY KEY, scenario_id TEXT, scenario_revision INTEGER, saved_at TEXT, scenario TEXT);`);
+  sqlite.prepare("INSERT INTO workspace VALUES (1, 'legacy', 5, ?, '[]', NULL)").run(JSON.stringify(candidate));
+  sqlite.close();
+  const { url } = await start(t, { ROSTERCORE_WORKSPACE: file });
+  const migrated = await workspace(url);
+  assert.equal(migrated.revision, 5);
+  assert.equal(migrated.operatorProfile, null);
+  assert.deepEqual(migrated.scenario, candidate);
+});
+
+test("period extension retains confirmed and official work and honors recurring exclusions", async (t) => {
+  const { url } = await start(t, { ROSTERCORE_WORKSPACE: ":memory:" });
+  const candidate = await document("01-create-scenario");
+  candidate.calendar.end = "2026-11-15";
+  candidate.calendar.excludedWeekProfileIds = ["special"];
+  candidate.weekConfiguration.recurrences = [{ id: "four-weeks", label: "Four weeks",
+    anchor: "2026-11-09", validFrom: "2026-11-09", sequence: ["ordinary", "special", "ordinary", "ordinary"] }];
+  const initialized = await initialize(url, candidate);
+  const draft = (await command(url, initialized, "solve", { searchMode: "SINGLE" })).data.workspace;
+  const archiveAction = (snapshot, operation, extra = {}) => command(url, snapshot, "archives", { document: {
+    id: draft.activeArchiveId, operation, expectedRevision: snapshot.scenario.revision,
+    at: "2026-11-30T13:24:00Z", dryRun: false, ...extra,
+  } });
+  const publish = await archiveAction(draft, "PUBLISH");
+  assert.equal(publish.data.result.status, "PUBLISHED");
+  const complete = await archiveAction(publish.data.workspace, "COMPLETE", { through: "2026-11-10" });
+  assert.equal(complete.data.result.status, "CONSOLIDATED", JSON.stringify(complete.data));
+  const before = complete.data.workspace;
+  const period = { mode: "EXTEND", start: "2026-11-16", end: "2026-11-24", id: "period-" + randomUUID() };
+  const preview = await command(url, before, "plan-period", { document: period, searchMode: "SINGLE" });
+  assert.equal(preview.data.result.status, "PREVIEW", JSON.stringify(preview.data));
+  assert.deepEqual(preview.data.result.preview.excludedDates, ["2026-11-16", "2026-11-17", "2026-11-18",
+    "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"]);
+  const extended = await command(url, before, "plan-period", { document: period, searchMode: "SINGLE", apply: true });
+  assert.ok(["OPTIMAL", "FEASIBLE"].includes(extended.data.result.status), JSON.stringify(extended.data.result.diagnostics));
+  const after = extended.data.workspace;
+  assert.deepEqual(after.scenario.history, before.scenario.history);
+  assert.deepEqual(after.scenario.publishedAssignments, before.scenario.publishedAssignments);
+  assert.deepEqual(after.archives[0], before.archives[0]);
+  assert.equal(after.scenario.calendar.end, period.end);
+  assert.equal(after.archives.at(-1).result.metadata.search.workers, 1);
 });

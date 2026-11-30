@@ -52,6 +52,7 @@
         ],
         "compactHeader": "boolean",
         "monthPerPage": "boolean",
+        "showLegendHours": "boolean",
         "business": "string",
         "employeeIds": "ids",
         "shiftIds": "ids",

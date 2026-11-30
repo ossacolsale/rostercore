@@ -19,6 +19,7 @@ test("empty desktop workspace, isolated demo and reviewed AI creation with bilin
   await page.getByRole("button", { name: "Try an isolated demo" }).click();
   await expect(page.getByText("Isolated demo", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Generate schedule" }).click();
+  await page.getByRole("dialog", { name: "Generate schedule" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await expect(page.locator(".roster tbody tr")).toHaveCount(5, { timeout: 30000 });
   expect((await state(request)).scenario).toBeNull();
   await page.getByRole("button", { name: "Exit demo" }).click();
@@ -102,6 +103,7 @@ test("solver failures stay visible without reporting publication or a successful
   await openWorkspace(request, info, candidate);
   await page.goto("/");
   await page.getByRole("button", { name: "Generate schedule" }).click();
+  await page.getByRole("dialog", { name: "Generate schedule" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await expect(page.locator(".notification.warning, .notification.error").filter({ hasText: "INFEASIBLE" })).toBeVisible();
   await expect(page.locator(".notification.success").filter({ hasText: "INFEASIBLE" })).toHaveCount(0);
   expect((await state(request)).archives).toHaveLength(0);

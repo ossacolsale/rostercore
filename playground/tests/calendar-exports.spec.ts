@@ -11,6 +11,7 @@ async function generate(page: Page) {
   await workspace(page)
     .getByRole("button", { name: "Generate schedule", exact: true })
     .click();
+  await page.getByRole("dialog", { name: "Generate schedule" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await expect(workspace(page).locator(".roster tbody tr")).toHaveCount(5, {
     timeout: 35000,
   });

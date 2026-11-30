@@ -21,6 +21,7 @@ import { Icon } from "./icons";
 import { Modal } from "./review-dialog";
 import { coreAction } from "./api";
 import type { Run } from "./api";
+import { GuidePanel, type OperatorAction } from "./operator-profile";
 export function operationalState({
   r,
   archive,
@@ -66,6 +67,10 @@ export function CalendarWorkspace({
   publish,
   validated = false,
   onConfigure,
+  onPlan,
+  operator,
+  workspaceId,
+  searchMode,
 }: {
   s: Scenario;
   r?: Result;
@@ -79,6 +84,10 @@ export function CalendarWorkspace({
   publish: () => void;
   validated?: boolean;
   onConfigure?: () => void;
+  onPlan: (mode: "NEW" | "EXTEND" | "CURRENT") => void;
+  operator?: OperatorAction;
+  workspaceId?: string;
+  searchMode?: import("./operator-profile").SearchMode | null;
 }) {
   const { t, locale, diagnostic } = useI18n();
   const [exporting, setExporting] = useState(false),
@@ -93,6 +102,7 @@ export function CalendarWorkspace({
     [detail, setDetail] = useState(false),
     [focus, setFocus] = useState(archive?.period.start ?? s.calendar.start),
     [mode, setMode] = useState("week");
+  const simple = Boolean(operator && !operator.showOptions);
   const [filters, setFilters] = useState<ViewOptions | undefined>(() =>
       archive ? defaultViewOptions(archive) : undefined,
     ),
@@ -108,7 +118,7 @@ export function CalendarWorkspace({
       const saved = JSON.parse(
         localStorage.getItem("rostercore.calendar-view.v1") ?? "null",
       );
-      if (saved?.scenarioId === archive.scenarioId) {
+      if (!operator && saved?.scenarioId === archive.scenarioId) {
         selectedMode = saved.mode;
         at =
           saved.focus >= archive.period.start &&
@@ -152,10 +162,10 @@ export function CalendarWorkspace({
         }
       }
     } catch {}
-    setMode(selectedMode);
+    setMode(operator?.defaults?.view ?? selectedMode);
     setFocus(at);
     setFilters(options);
-  }, [archive?.id]);
+  }, [archive?.id, operator]);
   useEffect(() => {
     if (!archive || !filters) return;
     let active = true;
@@ -292,7 +302,7 @@ export function CalendarWorkspace({
   };
   const displayed = view?.period;
   return (
-    <section className="calendar-workspace">
+    <section className={`calendar-workspace${simple ? " simple-operator-calendar" : ""}`}>
       <div className="page-heading calendar-heading">
         <div>
           <h1>{t("Assignment calendar")}</h1>
@@ -300,18 +310,21 @@ export function CalendarWorkspace({
             <span className={`operational-status status-tag ${archive?.state.toLowerCase() ?? ""}`} role="status">{t(state)}</span>
           </div>
         </div>
-        <div className="calendar-actions">
-          <button className="primary" disabled={busy} onClick={() => run("solve")}>
+        {!simple && <div className="calendar-actions">
+          <button className="primary" disabled={busy} onClick={() => onPlan("CURRENT")}>
             <Icon name="calendar" />{t(busy ? "Working…" : "Generate schedule")}
           </button>
+          <button disabled={busy} onClick={() => onPlan("NEW")}>{t("Calculate new shifts")}</button>
+          <button disabled={busy} onClick={() => onPlan("EXTEND")}>{t("Extend planning")}</button>
           {archive && <>
             <button disabled={!sameScenario || busy} onClick={() => {
               setCell(undefined); setChangeAction("ABSENCE"); setChanging(true);
             }}><Icon name="edit" />{t("Modify planning")}</button>
             <button onClick={() => setExporting(true)}><Icon name="download" />{t("Export calendar")}</button>
           </>}
-        </div>
+        </div>}
       </div>
+      <GuidePanel guide={operator?.guide} />
       {stale && (
         <p className="notice">
           {t(
@@ -355,14 +368,14 @@ export function CalendarWorkspace({
         <div className="empty-mark"><Icon name="calendar" /></div>
         <h2>{t("No schedule for this period yet")}</h2>
         <p>{t("Generate a draft to review the shifts before publishing.")}</p>
-        <div className="row">
+        {!simple && <div className="row">
           {onConfigure && <button onClick={onConfigure}>{t("Configure the team")}</button>}
           <button className="quiet" onClick={() => setAi(true)}><Icon name="spark" />{t("Ask AI for help")}</button>
-        </div>
+        </div>}
       </div>}
       {archive && filters && (
         <>
-          <div className="calendar-secondary-bar">
+          {!simple && <div className="calendar-secondary-bar">
             <div className="row">
               {archive.state === "DRAFT" && sameScenario && <button disabled={busy || stale} onClick={publish}>
                 <Icon name="check" />{t("Publish calendar")}
@@ -380,8 +393,8 @@ export function CalendarWorkspace({
                 <button onClick={() => setAi(true)}><Icon name="spark" />{t("Ask AI for help")}</button>
               </div>
             </details>
-          </div>
-          <div className="calendar-board">
+          </div>}
+          <div className="calendar-board" data-guide="calendar.view">
           <div className="calendar-view-controls">
             <Select
               label={t("Calendar view")}
@@ -412,7 +425,7 @@ export function CalendarWorkspace({
               />
               {t("Show actual hours")}
             </label>
-            <button className="quiet"
+            {!simple && <button className="quiet"
               onClick={() =>
                 update((o) => {
                   o.shiftSelection.hideNormal = !o.shiftSelection.hideNormal;
@@ -425,7 +438,7 @@ export function CalendarWorkspace({
                   ? "Show normal work"
                   : "Hide normal work",
               )}
-            </button>
+            </button>}
           </div>
           <details className="calendar-filters">
             <summary>{t("Filter people and shifts")}</summary>
@@ -803,6 +816,7 @@ export function CalendarWorkspace({
       )}
       {changing && (
         <CalendarChanges
+          preference={searchMode}
           s={currentScenario}
           archive={archive}
           archives={archives}
@@ -830,6 +844,7 @@ export function CalendarWorkspace({
             run={run}
             busy={busy}
             archives={archives}
+            workspaceId={workspaceId}
             scope={{
               start: cell?.date ?? view?.period.start ?? s.calendar.start,
               end: cell?.date ?? view?.period.end ?? s.calendar.end,
@@ -851,6 +866,16 @@ export function CalendarWorkspace({
               {t("Independently check substitute minimum")}
             </button>
           </div>}
+          {r?.rotations?.map((rotation) => <details className="form-group" key={rotation.ruleId}>
+            <summary>{t("{rule}: {distinct} distinct combinations and {repetitions} repetitions", {
+              rule: s.rotationRules?.find((rule) => rule.id === rotation.ruleId)?.label || rotation.ruleId,
+              distinct: rotation.distinct, repetitions: rotation.repetitions,
+            })}</summary>
+            <ul>{rotation.combinations.map((combination) => <li key={combination.members.join("|")}>
+              {combination.members.map((id) => s.employees.find((person) => person.id === id)?.label ?? id).join(" · ")}
+              {" — "}{t("{planned} planned, {completed} previously completed", { planned: combination.planned, completed: combination.completed })}
+            </li>)}</ul>
+          </details>)}
           <pre>
             {JSON.stringify(
               {

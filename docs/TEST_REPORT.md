@@ -1,4 +1,16 @@
-# Validation report · 0.5.0
+# Validation report
+
+## 0.8.0 guided workspace
+
+Local release configuration and build passed. CTest passed 11/11 targets, including independent replay of rotation phase values, consolidated rotation counts, recurring weekly exclusions and the candidate-size limit. The native change-set and guided-planning targets were rerun after updating the authoring example. The TypeScript and production Vite build passed. The Electron source smoke test ran with a temporary workspace and generated a verified calendar.
+
+The complete Firefox suite passed 13/13. The guided test was rerun after visual review, with a fixture for the external AI reply, byte-equivalent copy/download, named-person alias replay, relative dates, a correction packet and a profile-only update. HTTP/HTTPS workspace tests passed 8/8, including SQLite 0.7 migration, a reviewed portable setup, reopen and backup/restore, one host job at a time and two TLS clients. File-export tests passed 6/6 with independent PDF/ICS parsers. Both compact monthly layouts rendered on a physical A4 landscape page with optional working hours and distinct codes for dated variants; the fixtures exercise 31 dates, six weeks, partial and multiple months, filters and dense continuation pages.
+
+The [search benchmark](search-benchmark-0.8.json) used OR-Tools 9.15.6755 and a four-second budget. Two runs each at 1, 2, 4 and 8 detected workers produced verified OPTIMAL results with four optimal phases and zero substitutions. Fairness metrics matched across the runs. Wall times ranged from 0.47 to 0.58 seconds. Reproduce with `python3 scripts/benchmark_search.py build/rostercore`.
+
+The demo pharmacy setup produced an independently verified OPTIMAL calendar. Physical NAS/SMB hardware, packaged Windows execution and live external AI providers were outside the local test environment. HTTPS and portable startup were exercised on local Linux. Stable distribution awaits product acceptance.
+
+## 0.5.0 validation
 
 Latest print-profile follow-up: all **ten CTest targets passed** (168 Python cases, including 16 native calendar-export cases), the complete **31-test browser suite passed**, and independent file tests passed for eleven PDFs plus ICS/ZIP regressions. Weekly/monthly/person printouts omit non-working dates consistently, retain working holidays and hidden work, reject empty selections, and leave canonical archives untouched. Named-profile tests cover persistence, separate variants, explicit updates, duplicate names, date/ID adaptation and absence-reason privacy. Rendered weekly/person samples were inspected. An existing language-switch test now waits for the asynchronously loaded calendar before comparing its assignments.
 

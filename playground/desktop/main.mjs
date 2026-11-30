@@ -41,6 +41,9 @@ async function start() {
     process.env.ROSTERCORE_RESOURCES = path.join(process.resourcesPath, "native");
     process.env.ROSTERCORE_CLI = path.join(process.env.ROSTERCORE_RESOURCES, "bin",
       process.platform === "win32" ? "rostercore.exe" : "rostercore");
+    const portable = process.platform === "win32" ? process.env.PORTABLE_EXECUTABLE_DIR :
+      process.env.APPIMAGE ? path.dirname(process.env.APPIMAGE) : undefined;
+    if (portable) process.env.ROSTERCORE_PORTABLE_DIR = portable;
   }
   process.env.ROSTERCORE_PRODUCTION = "1";
   process.env.ROSTERCORE_SETTINGS = path.join(data, "location.json");

@@ -1,5 +1,6 @@
 import http from "node:http";
 import { readFile, mkdtemp, writeFile, rm, stat, mkdir, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -19,6 +20,7 @@ const executable =
   );
 const actions = new Set([
   "validate",
+  "validate-profile",
   "solve",
   "verify",
   "verify-quality",
@@ -38,6 +40,8 @@ const actions = new Set([
   "migrate",
 ]);
 const children = new Set();
+const searchActions = new Set(["solve", "regenerate", "improve", "verify-quality"]);
+let searching = false;
 let running = 0;
 const vite = production
   ? null
@@ -50,8 +54,12 @@ const vite = production
     });
 async function run(body) {
   if (!actions.has(body.action)) throw new Error("Unsupported action");
+  const search = searchActions.has(body.action);
+  if (search && searching) throw Object.assign(
+    new Error("A schedule is already being calculated on this host. Try again when it finishes."), { statusCode: 429 });
   if (running >= 2) throw new Error("Two engine processes are already running");
   running++;
+  if (search) searching = true;
   let dir;
   try {
     dir = await mkdtemp(path.join(tmpdir(), "rostercore-"));
@@ -61,7 +69,7 @@ async function run(body) {
       ["verify", "verify-quality"].includes(body.action) &&
         typeof body.scenarioEncoding === "string"
         ? body.scenarioEncoding
-        : JSON.stringify(body.scenario),
+        : JSON.stringify(body.action === "validate-profile" ? body.document : body.scenario),
     );
     const args = [body.action, input];
     if (
@@ -168,21 +176,42 @@ async function run(body) {
     });
   } finally {
     running--;
+    if (search) searching = false;
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 const readDocument = async (relative) =>
   JSON.parse(await readFile(path.join(root, relative), "utf8"));
 const demoScenario = () => readDocument("AI_EXAMPLES/01-create-scenario.json");
-const filename = process.env.ROSTERCORE_WORKSPACE;
+const portable = process.env.ROSTERCORE_PORTABLE_DIR;
+if (portable && !path.isAbsolute(portable)) throw new Error("The portable directory must be an absolute path.");
+const publicConnection = portable && path.join(portable, "rostercore.connection.json");
+const connectionDocument = publicConnection && existsSync(publicConnection)
+  ? JSON.parse(await readFile(publicConnection, "utf8")) : undefined;
+if (connectionDocument && (typeof connectionDocument.url !== "string" ||
+    Object.keys(connectionDocument).some((key) => key !== "url")))
+  throw new Error("The portable connection file may contain only the HTTPS address.");
+const url = process.env.ROSTERCORE_CLIENT_URL ?? connectionDocument?.url;
+const startupConnection = url ? { url, token: process.env.ROSTERCORE_CLIENT_TOKEN,
+  certificate: process.env.ROSTERCORE_CLIENT_CA && await readFile(process.env.ROSTERCORE_CLIENT_CA, "utf8") } : undefined;
+const portableSetup = portable && path.join(portable, "rostercore.setup.json");
+const setup = process.env.ROSTERCORE_SETUP ?? (portableSetup && existsSync(portableSetup) ? portableSetup : undefined);
+if (setup && !path.isAbsolute(setup)) throw new Error("ROSTERCORE_SETUP must be an absolute path.");
+const portableDatabase = portable && path.join(portable, "RosterCore.sqlite");
+const filename = process.env.ROSTERCORE_WORKSPACE ?? (startupConnection ? ":memory:" :
+  portableDatabase && (setup || existsSync(portableDatabase)) ? portableDatabase : undefined);
 const hostAddress = process.env.ROSTERCORE_LISTEN;
+if (hostAddress && startupConnection) throw new Error("Choose either host mode or a preconfigured shared connection.");
 const settings = process.env.ROSTERCORE_SETTINGS ?? (!filename && !hostAddress
   ? path.join(homedir(), ".rostercore", "location.json") : undefined);
 if (headless && !hostAddress) throw new Error("Set ROSTERCORE_LISTEN for headless hosting.");
 if (hostAddress && (!filename || filename === ":memory:"))
   throw new Error("Set ROSTERCORE_WORKSPACE to a local SQLite file for hosting.");
 if (settings) await mkdir(path.dirname(settings), { recursive: true, mode: 0o700 });
-const workspace = createWorkspaceApi(run, { filename, settings, hostMode: Boolean(hostAddress), demoScenario });
+const workspace = createWorkspaceApi(run, {
+  filename, settings, hostMode: Boolean(hostAddress), demoScenario, setup, startupConnection,
+  deferCreation: Boolean(setup && filename === portableDatabase),
+});
 export const lan = hostAddress ? workspace.listen({
   address: hostAddress, port: Number(process.env.ROSTERCORE_TLS_PORT || 4319),
   token: process.env.ROSTERCORE_TOKEN, key: process.env.ROSTERCORE_TLS_KEY,
@@ -209,24 +238,44 @@ function compact(schema) {
 
 async function aiResources(mode) {
   const full = mode === "full";
-  const creation = mode === "create";
+  const creation = mode === "create" || mode === "create-both";
+  const profile = mode === "profile" || mode === "both" || mode === "create-both" || full;
   const capabilities = await readDocument("AI_CAPABILITIES.json");
+  const references = {
+    repository: "https://github.com/ossacolsale/RosterCore",
+    version: capabilities.engineVersion,
+    commit: process.env.ROSTERCORE_BUILD_REF,
+    releases: "https://github.com/ossacolsale/RosterCore/releases",
+    authoring: "https://github.com/ossacolsale/RosterCore/blob/main/AI_SCENARIO_AUTHORING_GUIDE.md",
+    update: "https://github.com/ossacolsale/RosterCore/blob/main/AI_SCENARIO_UPDATE_GUIDE.md",
+    api: "https://github.com/ossacolsale/RosterCore/blob/main/docs/API.md",
+  };
+  if (mode === "references") return { references };
   const guides = full ? ["SCENARIO_AUTHORING", "SCENARIO_UPDATE", "POLICY_AUTHORING"] :
     [creation ? "SCENARIO_AUTHORING" : "SCENARIO_UPDATE"];
   const schemas = full ? (await readdir(path.join(root, "schemas"))).filter((file) => file.endsWith(".schema.json")).map((file) => file.replace(".schema.json", "")) :
-    [creation ? "scenario" : "scenario-change-set"];
+    [...(mode === "profile" ? [] : [creation ? "scenario" : "scenario-change-set"]), ...(profile ? ["operator-profile"] : [])];
   const examples = full ? capabilities.examples : [capabilities.examples[creation ? 0 : 2]];
   const collect = (names, read) => Promise.all(names.map(async (name) => [name, await read(name)])).then(Object.fromEntries);
   return {
     engineVersion: capabilities.engineVersion,
+    references,
     ...(full ? { capabilities } : { capabilities: {
       preferredScenarioVersion: capabilities.preferredScenarioVersion,
       timeConventions: capabilities.timeConventions,
+      priorities: capabilities.priorities,
+      unsupported: capabilities.unsupported,
       ...(!creation ? { operations: capabilities.operations } : {}),
     } }),
     guides: await collect(guides, (name) => readFile(path.join(root, `AI_${name}_GUIDE.md`), "utf8")),
     schemas: await collect(schemas, async (name) => compact(await readDocument(`schemas/${name}.schema.json`))),
-    examples: await collect(examples, (name) => readDocument(`AI_EXAMPLES/${name}`)),
+    examples: { ...await collect(mode === "profile" ? [] : examples, (name) => readDocument(`AI_EXAMPLES/${name}`)),
+      ...(profile ? { "operator-profile.json": await readDocument("examples/operator-profile.json") } : {}) },
+    ...(profile ? {
+      operatorCapabilities: await readDocument(production && process.env.ROSTERCORE_RESOURCES
+        ? "operator-capabilities.json" : "playground/operator-capabilities.json"),
+      operatorAuthoring: "Choose supported task IDs in their display order. The initial action must be enabled. Use only each action's declared defaults and semantic targets. Guides highlight real controls; the operator always confirms changes. Custom labels and instructions are plain text.",
+    } : {}),
   };
 }
 

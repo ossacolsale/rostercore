@@ -1,5 +1,6 @@
 import type { ScheduleArchive } from "./archives";
 import type { Scenario } from "./model";
+import type { OperatorProfile, SearchMode } from "./operator-profile";
 
 export type Workspace = {
   id: string;
@@ -8,6 +9,8 @@ export type Workspace = {
   scenario: Scenario | null;
   archives: ScheduleArchive[];
   activeArchiveId: string | null;
+  operatorProfile?: OperatorProfile | null;
+  searchMode?: SearchMode | null;
 };
 
 export type Location = {
@@ -15,6 +18,7 @@ export type Location = {
   location: string;
   warning?: string;
   selected?: boolean;
+  preconfigured?: boolean;
 };
 
 export type Revision = {

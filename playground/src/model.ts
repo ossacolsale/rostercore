@@ -100,6 +100,16 @@ export type SpacingRule = {
   priority: number;
 };
 export type Scenario = {
+  rotationRules?: ({
+    id: string;
+    label?: string;
+    startOn: string;
+    scope?: Scope;
+    priority: number;
+  } & (
+    { event: "SHIFT" | "DAY"; group: { selector: Selector; shiftIds: string[] }; size: number } |
+    { event: "DAY"; positions: { selector: Selector; shiftIds: string[] }[] }
+  ))[];
   dutyBindingMode?: "ACTIVE_SCOPE" | "GLOBAL";
   spacingRules?: SpacingRule[];
   format: "rostercore.scenario";
@@ -147,6 +157,7 @@ export type Scenario = {
     excludedDates: string[];
     excludedRanges: { start: string; end: string }[];
     excludedIsoWeeks: string[];
+    excludedWeekProfileIds?: string[];
     holidays?: {
       country: "IT";
       catalogueVersion: "IT-2001-2026.1";
@@ -196,6 +207,13 @@ export type Balance = {
   debt: Rational;
 };
 export type Result = {
+  rotations?: {
+    ruleId: string;
+    distinct: number;
+    events: number;
+    repetitions: number;
+    combinations: { members: string[]; planned: number; completed: number }[];
+  }[];
   status: string;
   diagnostics: {
     code: string;
@@ -337,6 +355,7 @@ export function planningSignature(s: Scenario, result?: Result) {
     "archiveState",
     "proposal",
     "appliedChangeSets",
+    "search",
   ] as const)
     delete (copy as unknown as Record<string, unknown>)[key];
   const own = new Map(

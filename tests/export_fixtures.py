@@ -19,3 +19,22 @@ for kind in ['dst','fold','overnight','unknown']:
 s=fixture();s['availability']=[dict(id='leave',selector={'employeeIds':['e1']},scope={'start':'2027-05-03','end':'2027-05-03'},state='ABSENT')];s['hrState']['events']=[dict(eventId='leave-1',source='hr',revision=1,externalId='leave',employeeId='e1',operation='UPSERT',start='2027-05-03',end='2027-05-03',status='APPROVED',absenceType='Private leave')];a=created(s);(out/'absence.json').write_text(json.dumps(view(s,a)['document']),encoding='utf-8');o=options(a);o['includeAbsenceReasons']=True;(out/'private-absence.json').write_text(json.dumps(view(s,a,o)['document']),encoding='utf-8')
 
 s=print_fixture();a=created(s);(out/'print-days.json').write_text(json.dumps(view(s,a)['document']),encoding='utf-8')
+
+s=fixture('2027-05-01','2027-06-08')
+s['shifts'][0]['variants']=[
+    dict(id='base', label='Base', priority=0, selector={}, scope={}, intervals=s['shifts'][0]['intervals']),
+    dict(id='wed', label='Wednesday', priority=1, selector={}, scope={'weekdays':[3]},
+         intervals=[dict(start='10:00',end='13:00',endDayOffset=0)]),
+]
+s['calendar']['excludedIsoWeeks']=['2027-W18']
+s['employees'][0]['label']='Èlia Rossi'
+s['employees'][1]['label']='Marco con un cognome particolarmente lungo'
+a=created(s)
+for name, updates in [
+    ('month-two', {}),
+    ('month-six-weeks', {'end': '2027-05-31'}),
+    ('month-partial-filtered', {'start': '2027-05-03', 'end': '2027-05-20',
+                                'employeeSelection': dict(all=False,employeeIds=['e1'],typeIds=[],groupIds=[])}),
+]:
+    settings=options(a);settings.update(updates)
+    (out/(name+'.json')).write_text(json.dumps(view(s,a,settings)['document']),encoding='utf-8')

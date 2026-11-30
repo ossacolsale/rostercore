@@ -203,6 +203,9 @@
                   "monthPerPage": {
                     "type": "boolean"
                   },
+                  "showLegendHours": {
+                    "type": "boolean"
+                  },
                   "business": {
                     "type": "string",
                     "maxLength": 256

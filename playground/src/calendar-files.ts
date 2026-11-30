@@ -9,6 +9,7 @@ import {
   stateKeys,
   stateSymbols,
   cellText,
+  intervalHours,
   archiveStatus,
   filename,
 } from "./calendar-export-model";
@@ -34,7 +35,7 @@ export type PdfPagePlan = {
   texts: PdfText[];
   rects: PdfRect[];
 };
-export type PdfExport = { bytes: Uint8Array; pages: PdfPagePlan[] };
+export type PdfExport = { bytes: Uint8Array; pages: PdfPagePlan[]; monthOverflow?: boolean };
 const ink = rgb(0.09, 0.21, 0.19),
   muted = rgb(0.28, 0.34, 0.32),
   warning = rgb(0.5, 0.2, 0.06);
@@ -96,20 +97,30 @@ export async function generatePdf(
     options.orientation === "LANDSCAPE" ||
     (options.orientation === "AUTO" &&
       (view.employees.length > 1 || options.layout !== "PERSON"));
-  const paper = options.paper === "A3" ? [841.89, 1190.55] : [595.28, 841.89];
+  const monthly = options.layout === "MONTH" || options.layout === "GRID";
+  const monthTarget = monthly && options.monthPerPage;
+  const legendHours = monthly && options.mode === "COMPACT" && options.showLegendHours;
+  const paper = options.paper === "A3" && !monthTarget ? [841.89, 1190.55] : [595.28, 841.89];
   const [width, height] = landscape ? [paper[1], paper[0]] : paper;
-  const margin = 30,
-    lineHeight = 12,
+  const margin = monthTarget ? 24 : 30,
+    lineHeight = monthTarget ? 11 : 12,
     size = 9;
   const pages: PdfPagePlan[] = [];
   let page!: PdfPagePlan,
     y = 0;
-  const aliases = new Map<string, string>(),
+  const aliases = new Map<string, { code: string; label: string }>(),
     used = new Set<string>(Object.values(stateSymbols));
-  for (const cell of view.cells)
-    if (cell.shiftId && !aliases.has(cell.shiftId)) {
+  const hours = (cell: CalendarCell) => cell.intervals.map((interval) => intervalHours(interval, t)).join(", ");
+  const shiftKey = (cell: CalendarCell) => legendHours
+    ? JSON.stringify([cell.shiftId, hours(cell)])
+    : cell.shiftId!;
+  const shiftCode = (cell: CalendarCell) => aliases.get(shiftKey(cell))?.code ?? cell.shiftLabel ?? "";
+  for (const cell of view.cells) {
+    if (cell.state === "WORKING" && cell.shiftId) {
+      const key = shiftKey(cell);
+      if (aliases.has(key)) continue;
       const label = cell.shiftLabel ?? "";
-      let alias =
+      let alias = monthly && (monthTarget || legendHours || options.layout === "GRID") ? "T" + (aliases.size + 1) :
         label.length <= 13
           ? label
           : label
@@ -122,8 +133,10 @@ export async function generatePdf(
       let n = 1;
       while (used.has(alias)) alias = base + ++n;
       used.add(alias);
-      aliases.set(cell.shiftId, alias);
+      const time = legendHours ? hours(cell) : "";
+      aliases.set(key, { code: alias, label: time ? label + " (" + time + ")" : label });
     }
+  }
   const text = (
     value: string,
     x: number,
@@ -160,6 +173,18 @@ export async function generatePdf(
     page = { width, height, texts: [], rects: [] };
     pages.push(page);
     y = margin;
+    if (options.compactHeader) {
+      rows(`${options.business || options.title || view.scenarioLabel} · ${section} · ${archiveStatus(view, t)}`,
+        margin, width - 2 * margin, 11, true);
+      if (options.showPublishedDate && view.publishedAt)
+        rows(t("Publication date") + " " + view.publishedAt, margin, width - 2 * margin, 8, false, "muted");
+      if (options.showRevision)
+        rows(t("Revision") + " " + view.scenarioRevision + "." + view.revision, margin, width - 2 * margin, 8, false, "muted");
+      y += 4;
+      if (y > height - 190)
+        throw new Error(t("The document heading is too long. Shorten the title or business name."));
+      return;
+    }
     rows(
       options.business || view.scenarioLabel,
       margin,
@@ -239,12 +264,21 @@ export async function generatePdf(
   const matrix = new Map(
     view.cells.map((c) => [c.employeeId + ":" + c.date, c]),
   );
+  const daysByDate = new Map(view.days.map((day) => [day.date, day]));
+  const monthNames = new Intl.DateTimeFormat(options.language, { month: "long", year: "numeric", timeZone: "UTC" });
+  const monthCaption = (dates: string[]) => {
+    const month = dates[0].slice(0, 7);
+    return monthNames.format(new Date(dates[0] + "T12:00:00Z")) +
+      (dates[0] === month + "-01" && new Date(dates.at(-1)! + "T12:00:00Z").getUTCDate() ===
+        new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() ? "" :
+        ` · ${dates[0].slice(8)}–${dates.at(-1)!.slice(8)}`);
+  };
   const groupDates = () => {
     const groups: string[][] = [];
     for (const day of view.days) {
       const date = day.date;
       const key =
-        options.layout === "MONTH"
+        monthly
           ? date.slice(0, 7)
           : (() => {
               const d = new Date(date + "T12:00:00Z");
@@ -254,7 +288,7 @@ export async function generatePdf(
       const last = groups[groups.length - 1];
       if (
         last &&
-        (options.layout === "MONTH"
+        (monthly
           ? last[0].slice(0, 7) === key
           : (() => {
               const d = new Date(last[0] + "T12:00:00Z");
@@ -267,6 +301,115 @@ export async function generatePdf(
     }
     return groups;
   };
+  const groups = groupDates();
+  const append = (heading: string, items: string[], caption = heading) => {
+    if (!items.length) return;
+    if (y + 32 > reserve()) newPage(caption);
+    rows(heading, margin, width - 2 * margin, 10, true);
+    const lines = wrap(items.join("   ·   "), regular, 8, width - 2 * margin);
+    for (const line of lines) {
+      if (y + lineHeight > reserve()) newPage(caption + " - " + t("continued"));
+      text(line, margin, y, 8);
+      y += lineHeight;
+    }
+  };
+  const legendFor = (cells: CalendarCell[]) => {
+    const keys = new Set(cells.filter((c) => c.state === "WORKING" && c.shiftId).map(shiftKey));
+    return [
+      ...[...aliases].filter(([key]) => keys.has(key)).map(([, shift]) => shift.code + " = " + shift.label),
+      ...[...new Set(cells.filter((c) => c.state !== "WORKING").map((c) => c.state))]
+        .map((state) => (stateSymbols[state] ?? "?") + " = " + t(stateKeys[state] ?? "Not planned")),
+    ];
+  };
+  const monthFooter = (dates: string[], cells: CalendarCell[], caption: string, extra: string[] = []) => {
+    y += 6;
+    append(t("Legend"), [...legendFor(cells), ...extra], caption);
+    append(t("Holidays"), dates.flatMap((date) => daysByDate.get(date)!.holidays.map((h) => date.slice(8) + " " + h.label)), caption);
+    if (options.notes.trim()) append(t("Operational notes"), [options.notes.trim()], caption);
+  };
+  if (options.layout === "GRID") {
+    const column = (width - 2 * margin) / 7;
+    const weekday = new Intl.DateTimeFormat(options.language, { weekday: "short", timeZone: "UTC" });
+    const displayedCells = new Map<string, CalendarCell[]>();
+    for (const cell of view.cells) {
+      if (cell.state.startsWith("FILTERED_")) continue;
+      const list = displayedCells.get(cell.date) ?? [];
+      list.push(cell);
+      displayedCells.set(cell.date, list);
+    }
+    const labels = new Map(view.employees.map(({ id, label }) => [id, label]));
+    const repeated = new Map<string, number>();
+    for (const label of labels.values()) repeated.set(label, (repeated.get(label) ?? 0) + 1);
+    const names = view.employees.map(({ id, label }, i) => [
+      id, label.length > 24 || (repeated.get(label) ?? 0) > 1 ? "P" + (i + 1) : label,
+    ] as const);
+    const shortNames = new Map(names);
+    for (const group of groups) {
+      const caption = monthCaption(group);
+      const month = group[0].slice(0, 7);
+      const start = new Date(month + "-01T12:00:00Z");
+      start.setUTCDate(1 - ((start.getUTCDay() + 6) % 7));
+      const startPage = (suffix = "") => {
+        newPage(caption + suffix);
+        for (let i = 0; i < 7; i++) {
+          const day = new Date(Date.UTC(2026, 0, 5 + i));
+          text(weekday.format(day), margin + i * column + 4, y, 9, true);
+        }
+        y += 15;
+      };
+      startPage();
+      const last = new Date(month + "-01T12:00:00Z");
+      last.setUTCMonth(last.getUTCMonth() + 1, 0);
+      const shown = group.flatMap((d) => displayedCells.get(d) ?? []);
+      while (start <= last) {
+        const week = Array.from({ length: 7 }, () => {
+          const date = start.toISOString().slice(0, 10);
+          start.setUTCDate(start.getUTCDate() + 1);
+          const day = daysByDate.get(date);
+          if (!day || !date.startsWith(month)) return { heading: "", lines: [] };
+          const list = displayedCells.get(date) ?? [];
+          const categories = day.noWorkCategories ?? [];
+          const dayState = categories.includes("EXCLUDED") ? t("Excluded from planning") :
+            categories.includes("UNCALCULATED") ? t("Not planned") : undefined;
+          const values = dayState ? [dayState] : list.map((cell) => {
+            const name = shortNames.get(cell.employeeId) ?? "";
+            const code = cell.state === "WORKING" ? shiftCode(cell) : stateSymbols[cell.state];
+            const times = options.mode === "COMPLETE" && cell.state === "WORKING" ?
+              cell.intervals.map((i) => `${i.start}-${i.end}${i.endDayOffset ? " +1" : ""}`).join(", ") : "";
+            return [name, code, times, cell.absenceReasons?.join(", ")].filter(Boolean).join(" ");
+          });
+          const heading = date.slice(8) + (day.holidays.length ? " *" : "");
+          return { heading, lines: values.flatMap((line) => wrap(line, regular, 8.5, column - 10)) };
+        });
+        const max = Math.max(1, ...week.map((d) => d.lines.length));
+        let offset = 0;
+        while (offset < max) {
+          const minHeight = 36;
+          if (y + Math.max(minHeight, 18 + max * 10) > reserve() && y > margin + 150)
+            startPage(" - " + t("continued"));
+          const capacity = Math.floor((reserve() - y - 18) / 10);
+          if (capacity < 1) {
+            startPage(" - " + t("continued"));
+            continue;
+          }
+          const count = Math.min(capacity, max - offset);
+          const rowHeight = Math.min(reserve() - y, Math.max(minHeight, 18 + count * 10));
+          week.forEach((day, i) => {
+            const x = margin + i * column;
+            page.rects.push({ x, y, width: column, height: rowHeight, fill: day.heading ? "white" : "alternate" });
+            if (day.heading) text(day.heading, x + 5, y + 3, 9, true);
+            day.lines.slice(offset, offset + count).forEach((line, j) => text(line, x + 5, y + 15 + j * 10, 8.5));
+          });
+          y += rowHeight;
+          offset += count;
+        }
+      }
+      const usedPeople = new Set(shown.map((cell) => cell.employeeId));
+      const visibleCodes = shown.filter((cell) => !daysByDate.get(cell.date)?.noWorkCategories?.includes("EXCLUDED"));
+      monthFooter(group, visibleCodes, caption, names.flatMap(([id, short]) =>
+        usedPeople.has(id) && short !== labels.get(id) ? [short + " = " + labels.get(id)] : []));
+    }
+  } else
   if (options.layout === "PERSON") {
     for (const employee of view.employees) {
       const section = employee.label;
@@ -306,17 +449,18 @@ export async function generatePdf(
       }
     }
   } else {
-    const nameWidth = Math.max(110, Math.min(155, (width - 2 * margin) * 0.22)),
-      minColumn = options.mode === "COMPLETE" ? 86 : 53,
+    const nameWidth = monthTarget ? 120 : Math.max(110, Math.min(155, (width - 2 * margin) * 0.22)),
+      minColumn = options.mode === "COMPLETE" ? 86 : monthTarget ? 18 : 53,
       maxColumns = Math.max(
         1,
         Math.floor((width - 2 * margin - nameWidth) / minColumn),
       );
-    for (const group of groupDates())
+    for (const group of groups) {
       for (let at = 0; at < group.length; at += maxColumns) {
         const days = group.slice(at, at + maxColumns),
           columnWidth = (width - 2 * margin - nameWidth) / days.length;
         const section =
+          monthTarget && group.length <= maxColumns ? monthCaption(group) :
           (options.layout === "MONTH" ? t("Month") : t("Week")) +
           " " +
           group[0].slice(0, options.layout === "MONTH" ? 7 : 10) +
@@ -329,6 +473,8 @@ export async function generatePdf(
             t("Employee"),
             ...days.map((d) => {
               const day = view.days.find((x) => x.date === d)!;
+              if (monthTarget && options.mode === "COMPACT")
+                return d.slice(8) + (day.holidays.length ? "\n*" : "");
               return (
                 new Date(d + "T12:00:00Z").toLocaleDateString(
                   options.language === "it" ? "it-IT" : "en-GB",
@@ -343,7 +489,7 @@ export async function generatePdf(
             }),
           ];
           const lines = data.map((v, i) =>
-            wrap(v, bold, 8, (i ? columnWidth : nameWidth) - 10),
+            wrap(v, bold, 8, (i ? columnWidth : nameWidth) - (monthTarget ? 4 : 10)),
           );
           const h = Math.max(...lines.map((x) => x.length)) * 11 + 10;
           page.rects.push({
@@ -357,7 +503,7 @@ export async function generatePdf(
             ls.forEach((line, k) =>
               text(
                 line,
-                margin + (i ? nameWidth + (i - 1) * columnWidth : 0) + 5,
+                margin + (i ? nameWidth + (i - 1) * columnWidth : 0) + (monthTarget ? 2 : 5),
                 y + k * 11,
                 8,
                 true,
@@ -376,7 +522,7 @@ export async function generatePdf(
               const c = matrix.get(employee.id + ":" + d)!;
               if (c.state === "WORKING")
                 return (
-                  (aliases.get(c.shiftId!) ?? c.shiftLabel ?? "") +
+                  shiftCode(c) +
                   (options.mode === "COMPLETE"
                     ? "\n" +
                       c.intervals
@@ -399,7 +545,7 @@ export async function generatePdf(
             }),
           ];
           const lines = data.map((v, i) =>
-            wrap(v, regular, size, (i ? columnWidth : nameWidth) - 10),
+            wrap(v, regular, size, (i ? columnWidth : nameWidth) - (monthTarget ? 4 : 10)),
           );
           const maximum = Math.max(...lines.map((x) => x.length));
           let offset = 0;
@@ -426,7 +572,7 @@ export async function generatePdf(
                 .forEach((line, k) =>
                   text(
                     line,
-                    margin + (i ? nameWidth + (i - 1) * columnWidth : 0) + 5,
+                    margin + (i ? nameWidth + (i - 1) * columnWidth : 0) + (monthTarget ? 2 : 5),
                     y + k * lineHeight,
                   ),
                 ),
@@ -441,46 +587,22 @@ export async function generatePdf(
             }
           }
         }
+        if (monthTarget) {
+          const included = new Set(days);
+          monthFooter(days, view.cells.filter((cell) => included.has(cell.date)), section);
+        }
       }
+    }
   }
   if (!pages.length) newPage(t("No people selected"));
-  const legend = [...aliases.entries()].map(
-    ([id, alias]) =>
-      alias +
-      " = " +
-      (view.cells.find((c) => c.shiftId === id)?.shiftLabel ?? ""),
-  );
-  for (const state of [
-    ...new Set(
-      view.cells.filter((c) => c.state !== "WORKING").map((c) => c.state),
-    ),
-  ])
-    legend.push(
-      (stateSymbols[state] ?? "?") +
-        " = " +
-        t(stateKeys[state] ?? "Not planned"),
-    );
-  const append = (heading: string, items: string[]) => {
-    if (y + 36 > reserve()) newPage(heading);
-    rows(heading, margin, width - 2 * margin, 10, true);
-    for (const item of items) {
-      for (const line of wrap(item, regular, size, width - 2 * margin)) {
-        if (y + lineHeight > reserve())
-          newPage(heading + " - " + t("continued"));
-        text(line, margin, y);
-        y += lineHeight;
-      }
-      y += 3;
-    }
-  };
-  append(t("Legend"), legend);
+  if (!monthTarget && options.layout !== "GRID") append(t("Legend"), legendFor(view.cells));
   const holidays = view.days
     .filter((day) => day.holidays.length)
     .map(
       (day) => day.date + " - " + day.holidays.map((h) => h.label).join(", "),
     );
-  if (holidays.length) append(t("Holidays"), holidays);
-  if (options.notes.trim())
+  if (!monthTarget && options.layout !== "GRID" && holidays.length) append(t("Holidays"), holidays);
+  if (!monthTarget && options.layout !== "GRID" && options.notes.trim())
     append(t("Operational notes"), [options.notes.trim()]);
   for (let i = 0; i < pages.length; i++) {
     page = pages[i];
@@ -537,7 +659,7 @@ export async function generatePdf(
   doc.setTitle(options.title || view.scenarioLabel);
   doc.setCreator("RosterCore");
   doc.setCreationDate(generatedAt);
-  return { bytes: await doc.save(), pages };
+  return { bytes: await doc.save(), pages, monthOverflow: Boolean(monthTarget && pages.length > groups.length) };
 }
 const escapeIcs = (value: string) =>
   value

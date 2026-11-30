@@ -1,10 +1,10 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, request } from "node:https";
-import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import path from "node:path";
-import { emptyWorkspace, matches, WorkspaceConflict, WorkspaceStore, workspaceVersion } from "./workspace-store.mjs";
-import { workspaceOperation } from "./workspace-operations.mjs";
+import { emptyWorkspace, localFile, matches, WorkspaceConflict, WorkspaceStore, workspaceVersion } from "./workspace-store.mjs";
+import { checkOperatorProfile, startsGeneration, workspaceOperation } from "./workspace-operations.mjs";
 
 const maxBody = 32 * 1024 * 1024;
 const revisionRoute = /^\/api\/workspace\/revisions\/(\d+)$/;
@@ -88,31 +88,49 @@ async function forward(connection, pathname, method = "GET", body) {
   });
 }
 
-export function createWorkspaceApi(run, { filename, settings, hostMode = false, demoScenario } = {}) {
+export function createWorkspaceApi(run, {
+  filename, settings, hostMode = false, demoScenario, startupConnection, setup, deferCreation = false,
+} = {}) {
   const fixedFile = Boolean(filename);
   const saved = !filename && settings && existsSync(settings);
   let warning;
   let selectedByUser = Boolean(saved || fixedFile);
   let store;
+  let pendingFile;
   try {
     const selected = filename ?? (saved ? JSON.parse(readFileSync(settings, "utf8")).path :
       settings ? path.join(path.dirname(settings), "workspace.sqlite") : ":memory:");
-    store = new WorkspaceStore(selected, { create: !saved && selected !== ":memory:" && !existsSync(selected) });
+    const create = !saved && selected !== ":memory:" && !existsSync(selected);
+    if (create && deferCreation) pendingFile = localFile(selected);
+    store = pendingFile ? new WorkspaceStore(":memory:") : new WorkspaceStore(selected, { create });
   } catch (error) {
     if (!saved) throw error;
     store = new WorkspaceStore(":memory:");
     warning = "The previously selected workspace could not be opened. Choose a local or shared workspace.";
   }
-  let connection;
+  let connection = startupConnection ? connectionOptions(startupConnection) : undefined;
   let session = randomUUID();
   const tagged = (workspace) => ({ ...workspace, session });
   let fileBusy = false;
   let running = 0;
+  let generating = false;
+  async function execute(before, body) {
+    const generation = Boolean(startsGeneration(body));
+    if (generation && generating) throw Object.assign(
+      new Error("A schedule is already being calculated on this host. Try again when it finishes."), { statusCode: 429 });
+    if (generation) generating = true;
+    try {
+      return await workspaceOperation(run, before, body);
+    } finally {
+      if (generation) generating = false;
+    }
+  }
   const getLocation = () => ({
     mode: connection ? "CLIENT" : hostMode ? "HOST" : "LOCAL",
-    location: connection ? connection.endpoint.origin : store.filename,
+    location: connection ? connection.endpoint.origin : pendingFile ?? store.filename,
     warning: connection ? undefined : warning,
     selected: Boolean(connection || selectedByUser) && !warning,
+    ...(startupConnection ? { preconfigured: true } : {}),
   });
 
   async function shared(req, res, pathname, local = false) {
@@ -128,14 +146,31 @@ export function createWorkspaceApi(run, { filename, settings, hostMode = false, 
     if (req.method === "POST" && pathname === "/api/workspace/run") {
       const body = await readJson(req);
       if (fileBusy) throw new Error("Wait for the current workspace operation to finish.");
+      if (pendingFile && body.action !== "setup")
+        throw new Error("Review and initialize the portable setup before saving this workspace.");
       const active = store;
       const before = active.read();
       if (!matches(before, body.expected) || (local && body.expected?.session !== session)) throw new WorkspaceConflict();
       running++;
       try {
-        const { result, next } = await workspaceOperation(run, before, body);
+        const { result, next } = await execute(before, body);
         if (store !== active || !matches(active.read(), body.expected)) throw new WorkspaceConflict();
-        const workspace = next !== before ? active.write(before, next) : undefined;
+        let workspace;
+        if (next !== before && pendingFile) {
+          const candidate = new WorkspaceStore(pendingFile, { create: true });
+          try {
+            const initial = candidate.read();
+            workspace = candidate.write(initial, { ...next, id: initial.id });
+          } catch (error) {
+            candidate.close();
+            unlinkSync(candidate.filename);
+            throw error;
+          }
+          active.close();
+          store = candidate;
+          pendingFile = undefined;
+          session = randomUUID();
+        } else if (next !== before) workspace = active.write(before, next);
         delete result.archives;
         return json(res, 200, { result, workspace: local && workspace ? tagged(workspace) : workspace });
       } finally {
@@ -148,12 +183,19 @@ export function createWorkspaceApi(run, { filename, settings, hostMode = false, 
   async function local(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/workspace/location")
       return json(res, 200, getLocation());
+    if (req.method === "GET" && pathname === "/api/workspace/setup") {
+      if (connection || !setup || store.read().revision !== 0)
+        return json(res, 200, null);
+      if (statSync(setup).size > 8 * 1024 * 1024)
+        throw new Error("Input exceeds 8 MiB");
+      return json(res, 200, JSON.parse(readFileSync(setup, "utf8")));
+    }
     if (pathname === "/api/demo" && req.method === "POST") {
       const { snapshot, ...body } = await readJson(req);
       const before = snapshot ?? { ...emptyWorkspace(), scenario: await demoScenario() };
       if (snapshot && !matches(before, body.expected)) throw new WorkspaceConflict();
       if (!snapshot) return json(res, 200, before);
-      const { result, next } = await workspaceOperation(run, before, body);
+      const { result, next } = await execute(before, body);
       if (next !== before) next.revision++;
       return json(res, 200, { result, workspace: next !== before ? next : undefined });
     }
@@ -173,6 +215,7 @@ export function createWorkspaceApi(run, { filename, settings, hostMode = false, 
           return json(res, 200, { ...getLocation(), workspace: tagged(result.payload) });
         }
         if (body.operation === "DISCONNECT") {
+          if (startupConnection) throw new Error("This installation is configured to use its shared workspace.");
           connection = undefined;
           session = randomUUID();
           return json(res, 200, { ...getLocation(), workspace: tagged(store.read()) });
@@ -245,6 +288,8 @@ export function createWorkspaceApi(run, { filename, settings, hostMode = false, 
 
   async function checkWorkspace(candidate) {
     const snapshot = candidate.read();
+    if (snapshot.operatorProfile && await checkOperatorProfile(run, snapshot.operatorProfile))
+      throw new Error("This workspace contains an invalid operator profile.");
     if (!snapshot.scenario && !snapshot.archives.length) return;
     const result = await run({ action: "archives", scenario: snapshot.scenario,
       document: { operation: "BACKUP", archives: snapshot.archives, dryRun: true, createdAt: new Date().toISOString() } });

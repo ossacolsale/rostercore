@@ -1,0 +1,693 @@
+{
+  "scenario": "AI_EXAMPLES/01-create-scenario.json",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "engineVersion": "0.8.0",
+  "backendVersion": "9.15.6755",
+  "hostSearch": {
+    "workers": 8,
+    "fallback": false
+  },
+  "budgetSeconds": 4,
+  "runs": [
+    {
+      "repetition": 1,
+      "workers": 1,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.5283,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.07150385100000001,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.09367127900000001,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.031449124,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.030529264,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": true,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 1
+      }
+    },
+    {
+      "repetition": 1,
+      "workers": 2,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.5807,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.07502417800000001,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.13184234,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.042936023000000004,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.047740998,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 2
+      }
+    },
+    {
+      "repetition": 1,
+      "workers": 4,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.4748,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.066526631,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.087127492,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.031020812000000002,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.029658382,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workers": 8,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.4682,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.06548848,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.08525362800000001,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.030137246000000003,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.029226103000000003,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 8
+      }
+    },
+    {
+      "repetition": 2,
+      "workers": 1,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.4797,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.065449167,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.08511678900000001,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.038087071,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.028924218,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": true,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 1
+      }
+    },
+    {
+      "repetition": 2,
+      "workers": 2,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.4946,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.06540202,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.08948555700000001,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.039273538000000004,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.031759214,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 2
+      }
+    },
+    {
+      "repetition": 2,
+      "workers": 4,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.5099,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.072808513,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.09297115900000001,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.033119075000000005,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.032417387,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workers": 8,
+      "status": "OPTIMAL",
+      "wallSeconds": 0.5339,
+      "verified": true,
+      "phasesOptimal": 4,
+      "phases": [
+        {
+          "bestBoundScaled": 4.0,
+          "elapsedSeconds": 0.067292673,
+          "metric": "MAX_ABSOLUTE_PREFIX_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "valueScaled": 4
+        },
+        {
+          "bestBoundScaled": 80.0,
+          "elapsedSeconds": 0.088662455,
+          "metric": "SUM_ABSOLUTE_PREFIX_DEVIATIONS",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 16
+          },
+          "valueScaled": 80
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.031228077000000003,
+          "metric": "FINAL_ABSOLUTE_DEVIATION",
+          "policyId": "closing-fairness",
+          "scale": 5,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        },
+        {
+          "bestBoundScaled": 0.0,
+          "elapsedSeconds": 0.046081208000000005,
+          "metric": "CLOSE_PAIRS",
+          "policyId": "spacing:preferred-gap",
+          "scale": 1,
+          "status": "OPTIMAL",
+          "value": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "valueScaled": 0
+        }
+      ],
+      "fairnessMetrics": {
+        "closing-fairness": {
+          "FINAL_ABSOLUTE_DEVIATION": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "MAX_ABSOLUTE_PREFIX_DEVIATION": {
+            "denominator": 5,
+            "numerator": 4
+          },
+          "SUM_ABSOLUTE_PREFIX_DEVIATIONS": {
+            "denominator": 1,
+            "numerator": 16
+          }
+        }
+      },
+      "substitutions": 0,
+      "search": {
+        "deterministic": false,
+        "maxTimeSeconds": 4,
+        "seed": 42,
+        "workers": 8
+      }
+    }
+  ]
+}

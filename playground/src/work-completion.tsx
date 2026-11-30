@@ -3,6 +3,7 @@ import type { ScheduleArchive } from "./archives";
 import type { Run } from "./api";
 import { useI18n } from "./i18n";
 import { Modal } from "./review-dialog";
+import { GuidePanel, type OperatorAction } from "./operator-profile";
 export function calendarToday(zone = "UTC") {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -19,10 +20,12 @@ export function WorkCompletion({
   archive,
   run,
   onClose,
+  operator,
 }: {
   archive: ScheduleArchive;
   run: Run;
   onClose: () => void;
+  operator?: OperatorAction;
 }) {
   const { t } = useI18n();
   const today = calendarToday(archive.scenario.calendar.timezone),
@@ -54,12 +57,13 @@ export function WorkCompletion({
           {t("Review completed work")}
         </button>
     </>}>
+      <GuidePanel guide={operator?.guide} />
       <p>
         {t(
           "Only confirm work that actually happened. Future planned work belongs in publication, not completed history.",
         )}
       </p>
-      <label className="field">
+      <label className="field" data-guide="completion.date">
         <span>{t("Actually worked through")}</span>
         <input
           type="date"
