@@ -4,12 +4,13 @@ import type { Run } from "./api";
 import { ScheduleLibrary, type ArchiveRequest } from "./archives";
 import { CalendarWorkspace } from "./calendar-workspace";
 import { CalendarChanges } from "./calendar-changes";
+import { AssignmentEditor } from "./assignment-editor";
 import { ExportDialog } from "./calendar-export-dialog";
 import { Icon } from "./icons";
 import { LanguageSelector, useI18n } from "./i18n";
 import { download, planningSignature, type Result } from "./model";
 import { notifyError, notifyResult } from "./notifications";
-import { actionLabel, GuidePanel, OperatorSidebar, type OperatorAction, type OperatorActionId, type OperatorProfile } from "./operator-profile";
+import { actionLabel, calculationAction, GuidePanel, OperatorSidebar, type OperatorAction, type OperatorActionId, type OperatorProfile } from "./operator-profile";
 import { PlanningPeriod } from "./planning-period";
 import { PlanningSettings } from "./planning-settings";
 import { People } from "./people";
@@ -68,8 +69,8 @@ export default function App() {
   const [lastRun, setLastRun] = useState<Result>();
   const [previous, setPrevious] = useState<Result>();
   const [pending, setPending] = useState<ArchiveRequest>();
-  const [planning, setPlanning] = useState<"NEW" | "EXTEND" | "CURRENT">();
-  const [regenerating, setRegenerating] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [recordingVariation, setRecordingVariation] = useState(false);
   const [startup, setStartup] = useState<Record<string, unknown>>();
   const [startupReview, setStartupReview] = useState(false);
   const [actualConfirmed, setActualConfirmed] = useState(false);
@@ -232,12 +233,18 @@ export default function App() {
   const calendarRun: Run = (action, extra) => action === "consolidate" && archive
     ? reviewArchive({ operation: "COMPLETE", id: archive.id, through: extra?.through })
     : run(action, extra);
-  const stale = !!(scenario && archive) && planningSignature(scenario, archive.result) !== planningSignature(archive.scenario, archive.result);
+  const proposalSource = archive?.supersedesId && archives.find((item) => item.id === archive.supersedesId);
+  const proposed = scenario && archive && proposalSource && scenario.archiveState?.publishedIds.includes(proposalSource.id)
+    ? { ...scenario, publishedAssignments: scenario.publishedAssignments.filter((lock) =>
+        !proposalSource.publishedLocks.some((old) => old.employeeId === lock.employeeId && old.date === lock.date) ||
+        archive.scenario.publishedAssignments.some((old) => old.employeeId === lock.employeeId && old.date === lock.date)) }
+    : scenario;
+  const stale = !!(proposed && archive) && planningSignature(proposed, archive.result) !== planningSignature(archive.scenario, archive.result);
 
   const calendar = scenario && <CalendarWorkspace key={operator ? `operator-${screen?.view === "operator" ? screen.visit : 0}` : reset}
     s={archive?.scenario ?? scenario} r={lastRun ?? archive?.result} archive={archive}
     archives={archives} currentScenario={scenario} previous={previous} stale={stale} busy={busy}
-    run={calendarRun} validated onConfigure={() => go("people")} onPlan={setPlanning}
+    run={calendarRun} validated onConfigure={() => go("people")} onPlan={() => setPlanning(true)} workspaceRevision={active?.revision ?? 0}
     workspaceId={active?.id} searchMode={active?.searchMode}
     operator={operator?.id === "CALENDAR" ? operator : undefined}
     publish={() => archive && void reviewArchive({ operation: "PUBLISH", id: archive.id })} />;
@@ -255,14 +262,18 @@ export default function App() {
       {operator?.id === "ABSENCE" && scenario.employees.length > 0 &&
         <CalendarChanges initialAction="ABSENCE" peopleOnly operator={operator} s={scenario}
           archives={archives} archive={recent} run={run} onClose={close} />}
-      {operator?.id === "REGENERATE" && eligible &&
-        <CalendarChanges initialAction="REGENERATE" operator={operator} s={scenario}
-          archives={archives} archive={archive} run={run} preference={active?.searchMode} onClose={close} />}
-      {operator?.id === "COMPLETE" && eligible && archive.period.start <= calendarToday(scenario.calendar.timezone) &&
-        <WorkCompletion archive={archive} run={calendarRun} operator={operator} onClose={close} />}
-      {(operator?.id === "GENERATE" || operator?.id === "EXTEND") &&
-        <PlanningPeriod scenario={scenario} mode={operator.id === "EXTEND" ? "EXTEND" : "NEW"}
+      {operator?.id === "COMPLETE" && eligible && archive.period.start < calendarToday(scenario.calendar.timezone) &&
+        (recordingVariation ? <AssignmentEditor scenario={scenario} archive={archive} task="actual"
+          run={run} workspaceRevision={active?.revision ?? 0} operator={operator}
+          onClose={() => setRecordingVariation(false)} onSaved={close} /> :
+          <WorkCompletion archive={archive} run={calendarRun} operator={operator} onClose={close}
+            onVariation={() => setRecordingVariation(true)} />)}
+      {operator && calculationAction(operator.id) &&
+        <PlanningPeriod scenario={scenario} archive={archive} archives={archives} workspaceRevision={active?.revision ?? 0}
           run={run} preference={active?.searchMode} operator={operator} onClose={close} />}
+      {operator?.id === "ASSIGNMENTS" && eligible &&
+        <AssignmentEditor scenario={scenario} archive={archive} task="replace"
+          run={run} workspaceRevision={active?.revision ?? 0} operator={operator} onClose={close} />}
       {operator?.id === "PUBLISH" && <>
         <GuidePanel guide={operator.guide} />
         <div data-guide="publication.review"><button className="primary"
@@ -284,11 +295,11 @@ export default function App() {
       </>}
       {operator?.id === "AI_RULES" && <AIConfiguration s={scenario} run={run} busy={busy}
         archives={archives} revision={active?.revision} showHeading={false} operator={operator} profile={profile}
-        workspaceId={active?.id} onRegenerate={eligible ? () => setRegenerating(true) : undefined} />}
-      {(operator?.id === "PRINT" && !archive || operator?.id === "REGENERATE" && !eligible) &&
+        workspaceId={active?.id} onRegenerate={eligible ? () => setPlanning(true) : undefined} />}
+      {(operator?.id === "PRINT" && !archive || operator?.id === "ASSIGNMENTS" && !eligible) &&
         <p>{t("Generate or select a saved calendar to use this action.")}</p>}
       {operator?.id === "ABSENCE" && !scenario.employees.length && <p>{t("Add a colleague to start planning.")}</p>}
-      {operator?.id === "COMPLETE" && (!eligible || archive.period.start > calendarToday(scenario.calendar.timezone)) &&
+      {operator?.id === "COMPLETE" && (!eligible || archive.period.start >= calendarToday(scenario.calendar.timezone)) &&
         <p>{t("Choose a calendar with work that can be confirmed as completed.")}</p>}
     </section>;
   } else if (screen?.view === "location" && location) {
@@ -449,11 +460,9 @@ export default function App() {
         {location?.warning && !demo && <p role="alert" className="warning">{t(location.warning)}</p>}
         {status === "conflict" && !demo && <p role="alert" className="warning">{t("Someone saved a newer version. Close the review, reload and preview your changes again.")}</p>}
         {content ?? <p role="status">{t("Loading your local workspace…")}</p>}
-        {planning && scenario && <PlanningPeriod scenario={scenario} mode={planning} preference={active?.searchMode}
-          run={run} onClose={() => setPlanning(undefined)} />}
-        {regenerating && scenario && archive && <CalendarChanges initialAction="REGENERATE"
-          operator={{ id: "REGENERATE" }} s={scenario} archive={archive} archives={archives} run={run}
-          preference={active?.searchMode} onClose={() => setRegenerating(false)} />}
+        {planning && scenario && <PlanningPeriod scenario={scenario} archive={archive} archives={archives}
+          workspaceRevision={active?.revision ?? 0} preference={active?.searchMode}
+          run={run} onClose={() => setPlanning(false)} />}
         {startupReview && startup && <ReviewDialog title={t("Review portable setup")} disabled={busy}
           onCancel={() => setStartupReview(false)} onConfirm={async () => {
             const result = await run("setup", { document: startup, apply: true, quiet: true });

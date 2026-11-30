@@ -10,13 +10,32 @@ const actions = new Set([
 ]);
 export const startsGeneration = (body) => generation.has(body.action) ||
   (body.action === "change-set" && body.regeneration) ||
-  (body.action === "plan-period" && body.apply === true);
+  (body.action === "plan-period" && body.apply === true) ||
+  (body.action === "archives" && ["ADJUST", "RECONCILE", "RECTIFY"].includes(body.document?.operation));
 
 const todayIn = (zone) => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone,
     year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts();
   return ["year", "month", "day"].map((part) => parts.find((p) => p.type === part).value).join("-");
 };
+
+function nextDay(value) {
+  const date = new Date(value + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function completedDay(through, scenario, rows, now) {
+  const zone = scenario.calendar.timezone;
+  const today = todayIn(zone);
+  if (!through || through >= today) return false;
+  if (nextDay(through) !== today) return true;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(now);
+  return !rows.some((row) => row?.date === through &&
+    row.intervals?.some((interval) => interval.endDayOffset === 1 && interval.end > clock));
+}
 
 function envelope(document, format, fields) {
   if (!document || document.format !== format || document.schemaVersion !== 1 ||
@@ -118,12 +137,26 @@ export async function workspaceOperation(run, snapshot, body) {
       document?.operation === "IMPORT" && document.mode === "RESTORE_CONTEXT" ? document.archive?.scenario : null
     );
     if (!scenario) throw new Error("Create or import a configuration first.");
-    if (document.operation === "COMPLETE" || (document.operation === "IMPORT" && document.mode === "COMPLETE")) {
-      const through = document.through ?? document.archive?.completedThrough;
-      if (!through || through > todayIn(scenario.calendar.timezone))
-        throw new Error("Future work cannot be confirmed as completed. Choose a date on or before today.");
-    }
-    const result = await archive(document, scenario);
+    const completed = ["COMPLETE", "RECONCILE", "RECTIFY"].includes(document.operation) ||
+      (document.operation === "IMPORT" && document.mode === "COMPLETE");
+    const through = document.through ?? document.archive?.completedThrough;
+    const source = document.archive ?? snapshot.archives.find((entry) => entry.id === document.id);
+    const now = new Date();
+    if (completed && !completedDay(through, scenario, source?.result?.assignments ?? [], now))
+      throw new Error("Choose a finished day. Ongoing or future work cannot be confirmed.");
+    if (completed && source?.period.start > scenario.calendar.start &&
+        snapshot.archives.some((entry) => entry.scenarioId === scenario.id && entry.state !== "SUPERSEDED" &&
+          entry.period.start < source.period.start && entry.period.end >= scenario.calendar.start))
+      throw new Error("Confirm the earlier unrecorded days before confirming this calendar.");
+    if (document.operation === "ADJUST" && document.changes?.some((row) => row.date < todayIn(scenario.calendar.timezone)))
+      throw new Error("Record actual work to change an assignment on a past day.");
+    const search = document.operation === "ADJUST" ? searchSettings(scenario.search, searchMode ?? snapshot.searchMode).search : undefined;
+    const result = await archive(search || ["RECONCILE", "RECTIFY"].includes(document.operation)
+      ? { ...document, at: now.toISOString() } : document,
+      search ? { ...scenario, search } : scenario);
+    if (completed && result.preview?.actual &&
+        !completedDay(through, scenario, result.preview.actual.changes.map((change) => change.after), now))
+      throw new Error("Choose a finished day. Ongoing or future work cannot be confirmed.");
     if (document.operation === "BACKUP" && result.status === "EXPORTED" &&
         (snapshot.operatorProfile || snapshot.searchMode))
       result.document = { format: "rostercore.application-backup", schemaVersion: 1,
@@ -135,7 +168,9 @@ export async function workspaceOperation(run, snapshot, body) {
     next.archives = result.archives;
     if (document.operation === "RESTORE") next.activeArchiveId = null;
     if (document.operation === "IMPORT") next.activeArchiveId = result.archive?.id ?? null;
-    if (document.operation === "CREATE" && result.archive) next.activeArchiveId = result.archive.id;
+    if (["CREATE", "ADJUST"].includes(document.operation) && result.archive) next.activeArchiveId = result.archive.id;
+    if (document.operation === "ADJUST" && searchMode) next.searchMode = searchMode;
+    if (document.operation === "PUBLISH" && result.archive) next.activeArchiveId = result.archive.id;
     return finish(result);
   }
 
@@ -147,45 +182,72 @@ export async function workspaceOperation(run, snapshot, body) {
 
   if (action === "plan-period") {
     const { scenario } = snapshot;
-    const { start, end, mode, id } = document ?? {};
-    if (!["EXTEND", "NEW"].includes(mode) ||
+    const { start, end, mode, id, archiveId } = document ?? {};
+    if (!["EXTEND", "NEW", "CURRENT", "REGENERATE"].includes(mode) ||
         typeof id !== "string" || !/^period-[a-f\d-]{36}$/.test(id) ||
         ![start, end].every((date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) ||
         start > end || !searchModes.includes(searchMode))
       throw new Error("Choose a valid planning period and search mode.");
     const current = scenario.calendar;
-    const dayAfter = new Date(current.end + "T00:00:00Z");
-    dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
-    if (mode === "EXTEND" && (start !== dayAfter.toISOString().slice(0, 10) || end <= current.end))
-      throw new Error("An extension must start on the day after the current planning period.");
-    const first = mode === "EXTEND" ? current.start : start;
-    const last = end;
+    const appendFrom = nextDay(current.end);
+    const extending = mode === "EXTEND";
+    const selected = snapshot.archives.find((a) =>
+      a.id === (archiveId ?? snapshot.activeArchiveId) && a.scenarioId === scenario.id && a.state !== "SUPERSEDED");
+    const restoreRange = mode === "CURRENT" || mode === "REGENERATE";
+    if (extending && (start > appendFrom || start < current.start || end <= current.end))
+      throw new Error("Choose adjoining dates to extend planning without leaving a gap.");
+    if (restoreRange && (start < current.start || end > current.end || (!selected && mode === "REGENERATE")))
+      throw new Error("Choose dates covered by the saved planning horizon.");
+    if (mode === "CURRENT" && (start !== current.start || end !== current.end))
+      throw new Error("Select the whole current planning period to recalculate it.");
+    if (mode === "NEW" && snapshot.archives.some((a) =>
+        a.scenarioId === scenario.id && a.state !== "SUPERSEDED" &&
+        a.period.start <= current.end && a.period.end >= current.start &&
+        (start > (a.period.start > current.start ? a.period.start : current.start) ||
+         end < (a.period.end < current.end ? a.period.end : current.end))))
+      throw new Error("Keep the earlier unconfirmed days in the planning horizon or confirm actual work first.");
+
+    const first = extending || restoreRange ? current.start : start;
+    const last = restoreRange ? current.end : end;
     if (scenario.publishedAssignments.some((a) =>
       a.date >= current.start && (a.date < first || a.date > last)))
       throw new Error("This period would leave official shifts outside the planning horizon.");
-    const change = { format: "rostercore.scenario-change-set", schemaVersion: 1, id,
-      scenarioId: scenario.id, expectedRevision: scenario.revision,
-      allowHardRuleChanges: true, operations: [{ op: "SET_CALENDAR", value: { ...current, start: first, end: last } }] };
-    const reviewed = await run({ action: "change-set", scenario, document: change, apply: body.apply === true });
-    if (body.apply !== true) {
-      if (reviewed.status !== "PREVIEW" || !reviewed.preview?.scenario) return discard(reviewed);
-      const inspection = await run({ action: "inspect", scenario: reviewed.preview.scenario });
-      if (inspection.status !== "INSPECTED") return discard(inspection);
-      return discard({ ...reviewed, preview: { ...reviewed.preview, period: { start: first, end: last },
-        excludedDates: inspection.calendarDays.filter((d) => d.date >= start && d.excluded).map((d) => d.date),
-        officialAssignments: scenario.publishedAssignments.filter((a) => a.date >= first && a.date <= last).length,
-        ...searchSettings(scenario.search, searchMode) } });
+
+    let prepared = scenario;
+    if (first !== current.start || last !== current.end) {
+      const change = { format: "rostercore.scenario-change-set", schemaVersion: 1, id,
+        scenarioId: scenario.id, expectedRevision: scenario.revision,
+        allowHardRuleChanges: true, operations: [{ op: "SET_CALENDAR", value: { ...current, start: first, end: last } }] };
+      const reviewed = await run({ action: "change-set", scenario, document: change, apply: body.apply === true });
+      prepared = body.apply === true ? reviewed.scenario : reviewed.preview?.scenario;
+      if (!prepared) return discard(reviewed);
     }
-    if (!reviewed.scenario) return discard(reviewed);
-    const checkpoint = snapshot.archives.find((a) =>
-      a.id === snapshot.activeArchiveId && a.scenarioId === scenario.id &&
-      a.state !== "SUPERSEDED" && a.period.start <= first && a.period.end === current.end);
-    const extended = { ...snapshot, scenario: reviewed.scenario };
-    const generated = await workspaceOperation(run, extended, checkpoint && mode === "EXTEND"
-      ? { action: "regenerate", searchMode, document: { previousArchiveId: checkpoint.id,
-          from: start, stabilityPriority: "BEFORE_FAIRNESS" } }
-      : { action: "solve", searchMode });
-    return generated.next === extended ? discard(generated.result) : generated;
+    const settings = searchSettings(scenario.search, searchMode);
+    if (body.apply !== true) {
+      const inspection = await run({ action: "inspect", scenario: prepared });
+      if (inspection.status !== "INSPECTED") return discard(inspection);
+      return discard({ status: "PREVIEW", diagnostics: [], preview: {
+        period: { start: first, end: last }, calculation: { start, end },
+        excludedDates: inspection.calendarDays.filter((d) => d.date >= start && d.date <= end && d.excluded).map((d) => d.date),
+        officialAssignments: scenario.publishedAssignments.filter((a) => a.date >= first && a.date <= last).length,
+        officialProposal: Boolean(selected && scenario.archiveState &&
+          (scenario.archiveState.publishedIds.includes(selected.id) ||
+            scenario.archiveState.publishedIds.includes(selected.supersedesId))),
+        ...settings,
+      } });
+    }
+    const staged = { ...snapshot, scenario: prepared };
+    if (selected && selected.period.end >= prepared.calendar.start && (restoreRange || extending)) {
+      const adjusted = await workspaceOperation(run, staged, { action: "archives", searchMode, document: {
+        operation: "ADJUST", id: selected.id, archiveRevision: selected.revision, newId: "schedule-" + randomUUID(),
+        expectedRevision: prepared.revision, from: start, through: end, changes: [], repair: true, dryRun: false,
+      } });
+      return adjusted.next === staged ? discard(adjusted.result) : {
+        next: adjusted.next, result: adjusted.result.archive.result,
+      };
+    }
+    const generated = await workspaceOperation(run, staged, { action: "solve", searchMode });
+    return generated.next === staged ? discard(generated.result) : generated;
   }
 
   if (proposal) {

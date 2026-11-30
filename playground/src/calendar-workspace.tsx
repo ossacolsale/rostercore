@@ -1,4 +1,5 @@
 import { WorkCompletion, calendarToday } from "./work-completion";
+import { AssignmentEditor, type AssignmentTask } from "./assignment-editor";
 import { useEffect, useState } from "react";
 import type { Scenario, Result } from "./model";
 import type { ScheduleArchive } from "./archives";
@@ -71,6 +72,7 @@ export function CalendarWorkspace({
   operator,
   workspaceId,
   searchMode,
+  workspaceRevision,
 }: {
   s: Scenario;
   r?: Result;
@@ -84,13 +86,15 @@ export function CalendarWorkspace({
   publish: () => void;
   validated?: boolean;
   onConfigure?: () => void;
-  onPlan: (mode: "NEW" | "EXTEND" | "CURRENT") => void;
+  onPlan: () => void;
   operator?: OperatorAction;
   workspaceId?: string;
   searchMode?: import("./operator-profile").SearchMode | null;
+  workspaceRevision: number;
 }) {
   const { t, locale, diagnostic } = useI18n();
   const [exporting, setExporting] = useState(false),
+    [editing, setEditing] = useState<AssignmentTask>(),
     [completing, setCompleting] = useState(false),
     [changing, setChanging] = useState(false),
     [changeAction, setChangeAction] = useState("ABSENCE"),
@@ -301,6 +305,12 @@ export function CalendarWorkspace({
     return next < period.start ? period.start : next > period.end ? period.end : next;
   };
   const displayed = view?.period;
+  const today = calendarToday(currentScenario.calendar.timezone);
+  const actualChanges = cell && sameScenario ? currentScenario.history.actualRevisions?.filter((entry) =>
+    entry.changes.some((change) => change.employeeId === cell.employeeId && change.date === cell.date)) : undefined;
+  const recorded = cell && sameScenario && currentScenario.history.through && cell.date <= currentScenario.history.through
+    ? currentScenario.history.assignments.find((row) => row.employeeId === cell.employeeId && row.date === cell.date)
+    : undefined;
   return (
     <section className={`calendar-workspace${simple ? " simple-operator-calendar" : ""}`}>
       <div className="page-heading calendar-heading">
@@ -311,11 +321,9 @@ export function CalendarWorkspace({
           </div>
         </div>
         {!simple && <div className="calendar-actions">
-          <button className="primary" disabled={busy} onClick={() => onPlan("CURRENT")}>
-            <Icon name="calendar" />{t(busy ? "Working…" : "Generate schedule")}
+          <button className="primary" disabled={busy} onClick={onPlan}>
+            <Icon name="calendar" />{t(busy ? "Working…" : "Calculate shifts")}
           </button>
-          <button disabled={busy} onClick={() => onPlan("NEW")}>{t("Calculate new shifts")}</button>
-          <button disabled={busy} onClick={() => onPlan("EXTEND")}>{t("Extend planning")}</button>
           {archive && <>
             <button disabled={!sameScenario || busy} onClick={() => {
               setCell(undefined); setChangeAction("ABSENCE"); setChanging(true);
@@ -384,11 +392,8 @@ export function CalendarWorkspace({
             <details className="calendar-secondary menu">
               <summary>{t("More calendar actions")}</summary>
               <div className="menu-items">
-                {sameScenario && archive.state !== "SUPERSEDED" && archive.period.start <= calendarToday(s.calendar.timezone) &&
+                {sameScenario && archive.state !== "SUPERSEDED" && archive.period.start < today &&
                   <button onClick={() => setCompleting(true)}>{t("Record work performed")}</button>}
-                <button onClick={() => {
-                  setCell(undefined); setChangeAction("REGENERATE"); setChanging(true);
-                }} disabled={!sameScenario}>{t("Regenerate future dates")}</button>
                 <button onClick={() => setDetail(true)}>{t("Diagnostics and verification")}</button>
                 <button onClick={() => setAi(true)}><Icon name="spark" />{t("Ask AI for help")}</button>
               </div>
@@ -756,7 +761,7 @@ export function CalendarWorkspace({
           </div>
         </>
       )}
-      {cell && (
+      {cell && !editing && !changing && (
         <Modal
           title={
             (s.employees.find((e) => e.id === cell.employeeId)?.label ?? "") +
@@ -766,6 +771,15 @@ export function CalendarWorkspace({
           onClose={() => setCell(undefined)}
         >
           <p>{cellText(cell, t, true)}</p>
+          {sameScenario && currentScenario.history.through && cell.date <= currentScenario.history.through &&
+            <p><strong>{t("Actual work")}</strong> · {recorded ?
+              `${labels(recorded.shiftId)} ${recorded.intervals?.map((interval) => `${interval.start}-${interval.end}`).join(", ") ?? ""}` :
+              t("No work recorded")}</p>}
+          {actualChanges?.length ? <details>
+            <summary>{t("Actual work corrections")}</summary>
+            {actualChanges.map((entry) => <p key={entry.id}>{entry.at.slice(0, 10)} · {entry.reason || t("Recorded change")}
+              {entry.diagnostics.length > 0 && ` · ${t("Planning discrepancies")}`}</p>)}
+          </details> : null}
           {r?.coverage
             ?.filter((row) =>
               row.people.some(
@@ -792,8 +806,17 @@ export function CalendarWorkspace({
               </p>
             ))}
           <div className="row">
+            {sameScenario && archive && cell.date >= today && cell.date >= currentScenario.calendar.start &&
+              archive.state !== "SUPERSEDED" && <>
+                {cell.shiftId && <button className="primary" onClick={() => setEditing("swap")}>{t("Swap shifts")}</button>}
+                <button onClick={() => setEditing("replace")}>{t("Change a shift")}</button>
+              </>}
+            {sameScenario && archive && cell.date < today &&
+              (cell.date >= currentScenario.calendar.start || (archive.completedThrough && cell.date <= archive.completedThrough)) &&
+              <button className="primary" onClick={() => setEditing("actual")}>{t(
+                archive.completedThrough && cell.date <= archive.completedThrough ? "Correct recorded work" : "Record changes in actual work")}</button>}
             <button
-              disabled={!sameScenario}
+              disabled={!sameScenario || cell.date < today}
               onClick={() => {
                 setChangeAction("ABSENCE");
                 setChanging(true);
@@ -807,11 +830,15 @@ export function CalendarWorkspace({
           </div>
         </Modal>
       )}
+      {editing && archive && <AssignmentEditor task={editing} initial={cell} archive={archive} scenario={currentScenario}
+        run={run} workspaceRevision={workspaceRevision} onClose={() => setEditing(undefined)}
+        onSaved={() => setCell(undefined)} />}
       {completing && archive && (
         <WorkCompletion
           archive={archive}
           run={run}
           onClose={() => setCompleting(false)}
+          onVariation={() => { setCompleting(false); setCell(undefined); setEditing("actual"); }}
         />
       )}
       {changing && (

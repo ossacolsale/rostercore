@@ -82,6 +82,30 @@
       ],
       "defaults": {}
     },
+    "CALCULATE": {
+      "label": "Calculate shifts",
+      "icon": "calendar",
+      "targets": [
+        "generation.start",
+        "generation.end",
+        "generation.review",
+        "completion.decision"
+      ],
+      "defaults": {
+        "days": "number"
+      }
+    },
+    "ASSIGNMENTS": {
+      "label": "Edit assignments",
+      "icon": "edit",
+      "targets": [
+        "assignment.target",
+        "assignment.second",
+        "assignment.shift",
+        "assignment.review"
+      ],
+      "defaults": {}
+    },
     "GENERATE": {
       "label": "Calculate new shifts",
       "icon": "calendar",
@@ -135,7 +159,12 @@
       "label": "Confirm completed work",
       "icon": "check",
       "targets": [
-        "completion.date"
+        "completion.date",
+        "completion.period",
+        "assignment.target",
+        "assignment.second",
+        "assignment.shift",
+        "assignment.review"
       ],
       "defaults": {}
     },

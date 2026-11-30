@@ -72,7 +72,8 @@ export function operationalContext(s: Scenario, native: Record<string, unknown>)
     dutyBindingMode: s.dutyBindingMode,
     hrAbsences: (s.hrState.events as Record<string, unknown>[]).filter((event) => event.operation === "UPSERT" && event.status === "APPROVED")
       .map(({ employeeId, start, end }) => ({ employeeId, start, end })),
-    protected: { publication: protect, actualThrough: through, actualCount: s.history.assignments.length, recentActual: recent },
+    protected: { publication: protect, actualThrough: through, actualCount: s.history.assignments.length,
+      actualRevisionCount: s.history.actualRevisions?.length ?? 0, recentActual: recent },
   };
 }
 

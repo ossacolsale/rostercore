@@ -36,8 +36,9 @@ try {
   await window.getByRole("button", { name: "Review import" }).click();
   const review = window.getByRole("dialog", { name: "Review configuration changes" });
   await review.getByRole("button", { name: "Import and save" }).click();
-  await window.getByRole("button", { name: "Generate schedule" }).click();
-  await window.getByRole("dialog", { name: "Generate schedule" }).getByRole("button", { name: "Calculate", exact: true }).click();
+  await window.getByRole("button", { name: "Calculate shifts" }).click();
+  await window.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Review planning period", exact: true }).click();
+  await window.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await window.locator(".roster tbody tr").first().waitFor({ timeout: 35000 });
   const persisted = await window.request.get(new URL("/api/workspace", window.url()).href).then((r) => r.json());
   assert.equal(persisted.scenario.id, candidate.id);

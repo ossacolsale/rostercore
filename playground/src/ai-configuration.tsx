@@ -326,7 +326,7 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
           {t(importOnly ? "Review import" : "Validate and preview configuration")}
         </button>
       </div>
-      {changed && onRegenerate && <button onClick={onRegenerate}>{t("Regenerate future shifts")}</button>}
+      {changed && onRegenerate && <button onClick={onRegenerate}>{t("Calculate shifts")}</button>}
       {(error || failure) && <div role="alert" className="notice">
         <p>{failure ? t(failure) : t("The file could not be imported. Check the details before trying again.")}</p>
         <details>

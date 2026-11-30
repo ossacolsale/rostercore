@@ -195,6 +195,40 @@ test("two LAN clients use TLS and a stale reviewed modification cannot overwrite
   assert.ok(["OPTIMAL", "FEASIBLE"].includes(calculated.result.status), JSON.stringify(calculated.result));
   assert.equal(calculated.result.metadata.search.workers, hostSearchWorkers().workers);
   assert.deepEqual(calculated.workspace.scenario.search, initial.scenario.search);
+  const saved = await workspace(one.url);
+  const source = saved.archives.at(-1);
+  const row = source.result.assignments.find((assignment) =>
+    assignment.date === source.period.start && assignment.shiftId === "closing");
+  assert.ok(row);
+  const correction = { operation: "RECONCILE", id: source.id, archiveRevision: source.revision,
+    expectedRevision: saved.scenario.revision, through: row.date, entryId: "tls-actual",
+    changes: [{ employeeId: row.employeeId, date: row.date, shiftId: "regular" }] };
+  const preview = await command(one.url, saved, "archives", { document: { ...correction, dryRun: true } });
+  assert.equal(preview.data.result.status, "PREVIEW", JSON.stringify(preview.data));
+  assert.ok(preview.data.result.preview.actual.diagnostics.length);
+  const unchanged = await workspace(preconfigured.url);
+  assert.equal(unchanged.revision, saved.revision);
+  const appliedActual = await command(one.url, saved, "archives", {
+    reviewRevision: saved.revision, document: { ...correction, dryRun: false },
+  });
+  assert.equal(appliedActual.data.result.status, "CONSOLIDATED", JSON.stringify(appliedActual.data));
+  const after = await workspace(preconfigured.url);
+  assert.equal(after.scenario.history.actualRevisions[0].id, "tls-actual");
+  assert.deepEqual(after.archives.at(-1).result, source.result);
+  const conflict = await command(preconfigured.url, after, "archives", {
+    reviewRevision: saved.revision, document: { ...correction, dryRun: false },
+  });
+  assert.equal(conflict.status, 409);
+  const reopened = await start(t, { ROSTERCORE_WORKSPACE: path.join(dir, "authoritative.sqlite") });
+  assert.deepEqual((await workspace(reopened.url)).scenario.history, after.scenario.history);
+  const serialized = await command(preconfigured.url, after, "archives", {
+    document: { operation: "BACKUP", dryRun: false, createdAt: new Date().toISOString() },
+  });
+  const restored = await command(reopened.url, await workspace(reopened.url), "application-backup", {
+    document: serialized.data.result.document, apply: true,
+  });
+  assert.equal(restored.data.result.status, "RESTORED");
+  assert.deepEqual(restored.data.workspace.scenario.history, after.scenario.history);
 });
 
 test("portable setup initializes once, profile updates leave native history and archives unchanged, and backups restore it", async (t) => {

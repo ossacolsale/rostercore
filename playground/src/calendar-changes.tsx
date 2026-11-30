@@ -307,7 +307,6 @@ export function CalendarChanges({
     { id: "PERSON", label: t("Add a colleague") },
     { id: "CONTRACT", label: t("Change a contract") },
     { id: "PATTERN", label: t("Change a work pattern") },
-    { id: "REGENERATE", label: t("Regenerate future dates") },
   ];
   const title = operator?.id === "REGENERATE" ? "Regenerate future shifts" : peopleOnly
     ? initialAction === "PERSON" ? "Add a colleague" : initialAction === "ABSENCE" ? "Record leave or absence" : "Edit person"

@@ -102,7 +102,7 @@ test("operator reopens the guided workspace and reviews an AI rule update with a
   await expect(review).toContainText("at least 3 calendar days");
   await review.getByRole("button", { name: "Import and save" }).click();
   await expect(review).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Regenerate future shifts", exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Calculate shifts", exact: true }).last()).toBeVisible();
   const saved = await state(request);
   expect(saved.scenario.spacingRules[0].minimumGap).toBe(3);
   expect(saved.scenario.availability.find((entry: { id: string }) => entry.id === "tomorrow-leave").selector.employeeIds).toEqual(["giuseppe"]);

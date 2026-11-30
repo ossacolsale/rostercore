@@ -22,7 +22,7 @@
         { "target": "absence.review", "instruction": "Fai clic su Anteprima e verifica la modifica prima di confermarla.", "completion": "CONTINUE" }
       ] }
     },
-    { "id": "GENERATE" }, { "id": "EXTEND" }, { "id": "REGENERATE" }, { "id": "ARCHIVE" },
+    { "id": "CALCULATE" }, { "id": "ASSIGNMENTS" }, { "id": "ARCHIVE" },
     { "id": "PUBLISH" }, { "id": "COMPLETE" }, { "id": "BACKUP" },
     {
       "id": "AI_RULES", "guide": { "launch": "ON_REQUEST", "steps": [

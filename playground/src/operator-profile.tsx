@@ -44,7 +44,8 @@ export type OperatorProfile = {
   actions: OperatorAction[];
 };
 export type SearchMode = "AUTO" | "SINGLE" | "SCENARIO";
-export const actionLabel = (id: OperatorActionId) => catalogue.actions[id].label;
+export const calculationAction = (id: OperatorActionId) => ["CALCULATE", "GENERATE", "EXTEND", "REGENERATE"].includes(id);
+export const actionLabel = (id: OperatorActionId) => calculationAction(id) ? "Calculate shifts" : catalogue.actions[id].label;
 
 export function OperatorSidebar({ profile, current, choose, expert }: {
   profile: OperatorProfile;
@@ -53,11 +54,15 @@ export function OperatorSidebar({ profile, current, choose, expert }: {
   expert: () => void;
 }) {
   const { t } = useI18n();
+  const calculation = profile.actions.find((action) => action.id === "CALCULATE") ??
+    profile.actions.find((action) => calculationAction(action.id));
+  const actions = profile.actions.filter((action) => !calculationAction(action.id) || action === calculation);
   return <nav className="operator-actions" aria-label={t("Daily tasks")}>
     <strong>{profile.name}</strong>
     <div className="operator-task-list">
-      {profile.actions.map((action) => <button key={action.id} type="button"
-      aria-current={current === action.id ? "page" : undefined} onClick={() => choose(action.id)}>
+      {actions.map((action) => <button key={action.id} type="button"
+      aria-current={current === action.id || (current && action === calculation && calculationAction(current)) ? "page" : undefined}
+      onClick={() => choose(action.id)}>
       <Icon name={action.icon ?? catalogue.actions[action.id].icon as Parameters<typeof Icon>[0]["name"]} />
       {action.label ?? t(actionLabel(action.id))}
       </button>)}
@@ -94,6 +99,7 @@ export function GuidePanel({ guide }: { guide?: Guide }) {
       if (step.completion !== "VALID_INPUT" || !(control instanceof HTMLElement) ||
           !target?.contains(control) ||
           !(control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) ||
+          (control instanceof HTMLInputElement && control.type === "search") ||
           !control.validity.valid || !control.value.trim()) return;
       setIndex((current) => current === index ? current + 1 : current);
     };

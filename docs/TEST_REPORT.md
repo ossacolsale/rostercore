@@ -1,5 +1,11 @@
 # Validation report
 
+## 0.8.0 assignment changes and continuity
+
+The native build passed all 12 CTest targets. The new native cases cover cross-date shift variants, multi-person batches, exact assisted repair, publication replacement, hard violations recorded as facts, historical corrections, triplet replay and continuity across a later archive. HTTP/HTTPS integration passed 8/8 with competing clients, stale review rejection, SQLite reopen and JSON backup/restore of actual-work receipts.
+
+The complete Firefox suite passed 15/15. Focused follow-up covers the three choices for previous work, extension, scoped recalculation, reviewed swaps, guides and the monthly PDF legend. The contextual question and the before/after swap dialog were inspected from screenshots. Local Electron source smoke uses an isolated SQLite workspace. Package distribution and physical NAS hardware were outside this follow-up.
+
 ## 0.8.0 guided workspace
 
 Local release configuration and build passed. CTest passed 11/11 targets, including independent replay of rotation phase values, consolidated rotation counts, recurring weekly exclusions and the candidate-size limit. The native change-set and guided-planning targets were rerun after updating the authoring example. The TypeScript and production Vite build passed. The Electron source smoke test ran with a temporary workspace and generated a verified calendar.

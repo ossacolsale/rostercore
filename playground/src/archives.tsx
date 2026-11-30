@@ -1,5 +1,5 @@
 import { ExportDialog } from "./calendar-export-dialog";
-import { calendarToday } from "./work-completion";
+import { calendarToday, shiftDate } from "./work-completion";
 import { useState } from "react";
 import { type Scenario, type Result, download } from "./model";
 import { useI18n } from "./i18n";
@@ -240,12 +240,13 @@ function ArchiveCard({
   calendarOnly: boolean;
 }) {
   const { t, locale } = useI18n();
+  const yesterday = shiftDate(calendarToday(s.calendar.timezone), -1);
   const [exporting, setExporting] = useState(false),
     [actualConfirmed, setActualConfirmed] = useState(false);
   const [through, setThrough] = useState(
       a.completedThrough ??
-        (calendarToday(s.calendar.timezone) < a.period.end
-          ? calendarToday(s.calendar.timezone)
+        (yesterday < a.period.end
+          ? yesterday
           : a.period.end),
     ),
     [from, setFrom] = useState(
@@ -305,7 +306,7 @@ function ArchiveCard({
               {t("I confirm these shifts were actually worked")}
             </label>
             <button
-              disabled={!actualConfirmed}
+              disabled={!actualConfirmed || through < a.period.start || through > yesterday}
               onClick={() =>
                 onReview({ operation: "COMPLETE", id: a.id, through })
               }

@@ -186,6 +186,8 @@ export type Scenario = {
     assignments: Assignment[];
     fairnessSnapshots: unknown[];
     through?: string;
+    actualRevisions?: { id: string; archiveId: string; at: string; reason?: string; diagnostics: Result["diagnostics"];
+      changes: { employeeId: string; date: string; before: Assignment | null; after: Assignment | null }[] }[];
   };
   publishedAssignments: Assignment[];
   hrState: { events: unknown[]; snapshotRevisions: Record<string, number> };
@@ -355,6 +357,7 @@ export function planningSignature(s: Scenario, result?: Result) {
     "archiveState",
     "proposal",
     "appliedChangeSets",
+    "replanning",
     "search",
   ] as const)
     delete (copy as unknown as Record<string, unknown>)[key];

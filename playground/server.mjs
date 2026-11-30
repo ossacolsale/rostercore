@@ -54,7 +54,8 @@ const vite = production
     });
 async function run(body) {
   if (!actions.has(body.action)) throw new Error("Unsupported action");
-  const search = searchActions.has(body.action);
+  const search = searchActions.has(body.action) || (body.action === "archives" &&
+    ["ADJUST", "RECONCILE", "RECTIFY"].includes(body.document?.operation));
   if (search && searching) throw Object.assign(
     new Error("A schedule is already being calculated on this host. Try again when it finishes."), { statusCode: 429 });
   if (running >= 2) throw new Error("Two engine processes are already running");
@@ -274,7 +275,7 @@ async function aiResources(mode) {
     ...(profile ? {
       operatorCapabilities: await readDocument(production && process.env.ROSTERCORE_RESOURCES
         ? "operator-capabilities.json" : "playground/operator-capabilities.json"),
-      operatorAuthoring: "Choose supported task IDs in their display order. The initial action must be enabled. Use only each action's declared defaults and semantic targets. Guides highlight real controls; the operator always confirms changes. Custom labels and instructions are plain text.",
+      operatorAuthoring: "Choose supported task IDs in their display order. Use CALCULATE for scheduling and ASSIGNMENTS for manual swaps and replacements. The initial action must be enabled. Use each action's declared defaults and semantic targets. Guides highlight real controls; the operator confirms changes. Custom labels and instructions are plain text.",
     } : {}),
   };
 }

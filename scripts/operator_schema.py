@@ -13,7 +13,13 @@ def write_operator_schema(root, obj, enum, label, ids):
         'number': {'type': 'integer', 'minimum': 1, 'maximum': 93},
     }
     options = []
+    input_targets = {
+        'absence.person', 'absence.start', 'absence.end', 'generation.start',
+        'generation.end', 'regeneration.start', 'completion.date', 'completion.period',
+        'assignment.second', 'assignment.shift', 'ai.request',
+    }
     for action, definition in actions.items():
+        inputs = [target for target in definition['targets'] if target in input_targets]
         step = obj({
             'target': enum(*definition['targets']),
             'instruction': text(300),
@@ -21,12 +27,8 @@ def write_operator_schema(root, obj, enum, label, ids):
         }, ['target', 'instruction', 'completion'])
         step['allOf'] = [{
             'if': {'properties': {'completion': enum('VALID_INPUT')}},
-            'then': {'properties': {'target': enum(*(target for target in definition['targets'] if target in {
-                'absence.person', 'absence.start', 'absence.end', 'generation.start',
-                'generation.end', 'regeneration.start', 'completion.date', 'ai.request',
-            }))}},
-        }] if any(target in {'absence.person', 'generation.start', 'regeneration.start', 'completion.date', 'ai.request'}
-                  for target in definition['targets']) else [{
+            'then': {'properties': {'target': enum(*inputs)}},
+        }] if inputs else [{
             'properties': {'completion': enum('CONTINUE')},
         }]
         options.append(obj({

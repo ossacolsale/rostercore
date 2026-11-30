@@ -150,7 +150,9 @@ export function createWorkspaceApi(run, {
         throw new Error("Review and initialize the portable setup before saving this workspace.");
       const active = store;
       const before = active.read();
-      if (!matches(before, body.expected) || (local && body.expected?.session !== session)) throw new WorkspaceConflict();
+      if (!matches(before, body.expected) || (local && body.expected?.session !== session) ||
+          (body.reviewRevision !== undefined && body.reviewRevision !== before.revision))
+        throw new WorkspaceConflict();
       running++;
       try {
         const { result, next } = await execute(before, body);
@@ -193,7 +195,8 @@ export function createWorkspaceApi(run, {
     if (pathname === "/api/demo" && req.method === "POST") {
       const { snapshot, ...body } = await readJson(req);
       const before = snapshot ?? { ...emptyWorkspace(), scenario: await demoScenario() };
-      if (snapshot && !matches(before, body.expected)) throw new WorkspaceConflict();
+      if (snapshot && (!matches(before, body.expected) ||
+          (body.reviewRevision !== undefined && body.reviewRevision !== before.revision))) throw new WorkspaceConflict();
       if (!snapshot) return json(res, 200, before);
       const { result, next } = await execute(before, body);
       if (next !== before) next.revision++;
