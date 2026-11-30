@@ -263,6 +263,35 @@ void validate(const Json &j) {
         fail("HISTORY_WATERMARK", "/history",
              "Assignment exceeds consolidated watermark");
   }
+  if (j["history"].contains("actualRevisions")) {
+    std::map<std::pair<std::string, std::string>, Json> receipts, actual;
+    std::set<std::string> revisions;
+    for (const auto &row : j["history"]["assignments"])
+      actual[{row["employeeId"], row["date"]}] = row;
+    for (const auto &entry : j["history"]["actualRevisions"]) {
+      if (!j["history"].contains("through") || day(entry["through"]) > day(j["history"]["through"]) ||
+          !revisions.insert(entry["id"]).second)
+        fail("ACTUAL_JOURNAL", "/history/actualRevisions", "Invalid or repeated actual-work receipt.");
+      std::set<std::pair<std::string, std::string>> cells;
+      for (const auto &change : entry["changes"]) {
+        std::pair<std::string, std::string> key{change["employeeId"], change["date"]};
+        if (day(key.second) > day(entry["through"]) || !cells.insert(key).second ||
+            !employees.contains(key.first) || change["before"] == change["after"] ||
+            (receipts.contains(key) && receipts.at(key) != change["before"]))
+          fail("ACTUAL_JOURNAL", "/history/actualRevisions", "Inconsistent chain of actual-work changes.");
+        for (auto field : {"before", "after"}) {
+          const auto &row = change[field];
+          if (!row.is_null() &&
+              (row["employeeId"] != key.first || row["date"] != key.second || !shifts.contains(row["shiftId"])))
+            fail("ACTUAL_JOURNAL", "/history/actualRevisions", "A receipt refers to a different or missing assignment.");
+        }
+        receipts[key] = change["after"];
+      }
+    }
+    for (const auto &[key, row] : receipts)
+      if ((actual.contains(key) ? actual.at(key) : Json(nullptr)) != row)
+        fail("ACTUAL_JOURNAL", "/history/assignments", "Actual work does not match its latest confirmed receipt.");
+  }
   std::set<std::pair<std::string, std::string>> snapshots;
   for (auto &a : j["history"]["fairnessSnapshots"]) {
     if (day(a["date"]) >= s.days.front())

@@ -78,6 +78,9 @@ Json failure(const Error &);
 void validateSchema(const Json &, const std::string &);
 void validate(const Json &);
 Json solve(const Json &);
+Json solveWithAssignments(const Json &, const Json &fixed, const Json &fixedWeeks,
+                          const std::string &from, const std::string &through,
+                          bool repair);
 Json improve(const Json &, const Json &);
 Json migrate(const Json &);
 Json inspect(const Json &, const std::string &);

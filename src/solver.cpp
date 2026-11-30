@@ -528,7 +528,9 @@ Json verify(const Json &scenario, const Json &result) {
   }
   return out;
 }
-static Json solveSeeded(const Json &j, const Json &hint) {
+static Json solveSeeded(const Json &j, const Json &hint,
+                        const Json &fixed = Json(), const Json &fixedWeeks = Json(),
+                        int firstEditable = 0, int lastEditable = 0, bool repair = true) {
   auto start = std::chrono::steady_clock::now();
   validate(j);
   Scenario s(j);
@@ -600,6 +602,44 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     }
   Compiler c(s);
   c.assignments();
+  if (!fixed.is_null()) {
+    std::map<std::pair<int, int>, int> pinned;
+    for (const auto &row : fixed) {
+      if (!c.employees.contains(row["employeeId"]) ||
+          (!row["shiftId"].is_null() && !c.shifts.contains(row["shiftId"])))
+        throw Error("REFERENCE", "/changes", "Unknown person or shift in the fixed assignments.");
+      int e = c.employees.at(row["employeeId"]), d = day(row["date"]);
+      int t = row["shiftId"].is_null() ? -1 : c.shifts.at(row["shiftId"]);
+      pinned[{e, d}] = t;
+      if (t >= 0 && !c.x.contains({e, d, t}))
+        throw Error("ASSIGNMENT_UNAVAILABLE", "/changes",
+                    s.employees[e].label + " " + date(d) +
+                        " has no admissible assignment for " + s.shifts[t].id);
+      if (t >= 0 && row.contains("intervals")) {
+        for (const auto &profile : s.weekOptions(d).value("profileIds", Json::array())) {
+          auto concrete = s.intervals(e, d, t, profile);
+          if (concrete.is_null() || concrete["intervals"] != row["intervals"])
+            c.model.AddEquality(c.week(d, profile), 0);
+        }
+      }
+    }
+    for (const auto &[key, variable] : c.x) {
+      auto [e, d, t] = key;
+      auto record = pinned.find({e, d});
+      if (record != pinned.end())
+        c.model.AddEquality(variable, record->second == t ? 1 : 0);
+      else if (!repair || d < firstEditable || d > lastEditable)
+        c.model.AddEquality(variable, 0);
+    }
+    for (const auto &week : fixedWeeks) {
+      int d = day(week["week"]);
+      std::string profile = week["profileId"];
+      if (!c.weekly.contains({d, profile}))
+        throw Error("ASSIGNMENT_WEEK_CHANGED", "/changes",
+                    "The saved profile is no longer available for " + date(d));
+      c.model.AddEquality(c.week(d, profile), 1);
+    }
+  }
   if (!hint.is_null()) {
     std::set<std::tuple<std::string, int, std::string>> chosen;
     for (auto &a : hint["assignments"])
@@ -637,9 +677,9 @@ static Json solveSeeded(const Json &j, const Json &hint) {
   }
   // Prove operational preferences before building potentially large fairness
   // auxiliaries.
-  auto stages = c.preferredStages();
+  auto stages = repair ? c.preferredStages() : std::vector<Compiler::Stage>{};
   bool deferredObjectives = !stages.empty();
-  if (stages.empty())
+  if (repair && stages.empty())
     stages = c.objectives(false);
   if (stages.empty())
     stages.push_back(
@@ -729,7 +769,7 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     }
   }
   if (hasSolution) {
-    out["status"] = allOptimal ? "OPTIMAL" : "FEASIBLE";
+    out["status"] = allOptimal && repair ? "OPTIMAL" : "FEASIBLE";
     out["weekAssignments"] = Json::array();
     for (int w : s.weeks()) {
       auto options = s.weekOptions(w);
@@ -795,6 +835,11 @@ static Json solveSeeded(const Json &j, const Json &hint) {
   return out;
 }
 Json solve(const Json &j) { return solveSeeded(j, Json()); }
+Json solveWithAssignments(const Json &scenario, const Json &fixed,
+                          const Json &fixedWeeks, const std::string &from,
+                          const std::string &through, bool repair) {
+  return solveSeeded(scenario, Json(), fixed, fixedWeeks, day(from), day(through), repair);
+}
 Json improve(const Json &current, const Json &request) {
   validateSchema(request, "improvement-request");
   auto old = request["previousScenario"], previous = request["previousResult"];
