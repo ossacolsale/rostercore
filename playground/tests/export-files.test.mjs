@@ -86,6 +86,55 @@ const options = {
 };
 const stamp = new Date("2026-11-09T13:00:00Z");
 const pdfs = [];
+test("compact A4 months preserve native filters and report dense pages", async () => {
+  const month = await load("month-six-weeks");
+  const preset = { ...options, layout: "GRID", mode: "COMPACT", business: "Farmacia dimostrativa",
+    notes: "", compactHeader: true, monthPerPage: true, orientation: "LANDSCAPE",
+    showPublishedDate: false, showRevision: false };
+  for (const layout of ["GRID", "MONTH"]) {
+    const result = await generatePdf(month, { ...preset, layout }, t, fonts, stamp);
+    assert.equal(result.pages.length, 1);
+    assert.equal(result.monthOverflow, false);
+    assert.equal(result.pages[0].width, 841.89);
+    assert.equal(result.pages[0].height, 595.28);
+    const content = result.pages[0].texts.map(({ text }) => text);
+    assert.match(content[0], /Farmacia dimostrativa.*May 2027.*[Dd]raft/);
+    assert.ok(content.includes("31"));
+    assert.ok(content.some((text) => /Èlia/.test(text)));
+    assert.ok(content.some((text) => /Excluded from planning/i.test(text)));
+    assert.ok(content.every((text) => !text.includes("09:00")));
+    if (layout === "GRID") assert.equal(new Set(result.pages[0].rects.map((rect) => rect.y)).size, 6);
+    const withHours = await generatePdf(month, { ...preset, layout, showLegendHours: true }, t, fonts, stamp);
+    assert.equal(withHours.pages.length, 1);
+    const printed = withHours.pages[0].texts.map(({ text }) => text);
+    const legendAt = printed.indexOf("Legend");
+    const legend = printed.slice(legendAt).join(" ");
+    const regular = legend.match(/(T\d+) = Regular \(09:00-12:00, 14:00-18:00\)/);
+    const wednesday = legend.match(/(T\d+) = Regular \(10:00-13:00\)/);
+    assert.ok(regular && wednesday, legend);
+    assert.notEqual(regular[1], wednesday[1]);
+    const body = printed.slice(0, legendAt).join(" ");
+    assert.match(body, new RegExp(`\\b${regular[1]}\\b`));
+    assert.match(body, new RegExp(`\\b${wednesday[1]}\\b`));
+    assert.doesNotMatch(body, /09:00|10:00/);
+    await writeFile(resolve(out, `guided-a4-${layout.toLowerCase()}.pdf`), withHours.bytes);
+  }
+  const filtered = await generatePdf(await load("month-partial-filtered"), { ...preset, showLegendHours: true }, t, fonts, stamp);
+  assert.equal(filtered.pages.length, 1);
+  const filteredText = filtered.pages[0].texts.map(({ text }) => text).join(" ");
+  assert.match(filteredText, /03–20/);
+  assert.doesNotMatch(filteredText, /Marco|Closing \(/);
+  assert.equal((await generatePdf(await load("month-two"), preset, t, fonts, stamp)).pages.length, 2);
+  const dense = { ...month };
+  dense.employees = Array.from({ length: 30 }, (_, i) => ({ id: `person-${i}`, label: `Person ${i}` }));
+  dense.cells = dense.employees.flatMap((person) => month.days.map((day) => ({
+    ...month.cells.find((cell) => cell.state === "WORKING"),
+    employeeId: person.id, date: day.date,
+  })));
+  const overflow = await generatePdf(dense, preset, t, fonts, stamp);
+  assert.ok(overflow.pages.length > 1);
+  assert.equal(overflow.monthOverflow, true);
+});
 test("real PDFs: all layouts, paper sizes, actual hours and preview page count", async () => {
   const variants = [
     ["a4-week", { mode: "COMPACT" }],
@@ -375,6 +424,7 @@ test("named print profiles preserve variants, dates and privacy across persisten
   selected.shiftSelection.hideNormal = true;
   const first = savePrintProfile([], "Weekdays", source, selected, {
     ...defaultPresentation(),
+    showLegendHours: true,
     excludedDayCategories: ["REST"],
   });
   assert.equal(first.profile.options.includeAbsenceReasons, false);
@@ -417,6 +467,7 @@ test("named print profiles preserve variants, dates and privacy across persisten
     });
   const loaded = applyPrintProfile(reloaded[0], source, view.options, "it");
   assert.equal(loaded.presentation.language, "it");
+  assert.equal(loaded.presentation.showLegendHours, true);
   assert.equal(loaded.options.includeAbsenceReasons, false);
   assert.deepEqual(loaded.presentation.excludedDayCategories, ["REST"]);
   const next = {

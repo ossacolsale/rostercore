@@ -32,7 +32,7 @@ export class WorkspaceConflict extends Error {
 }
 
 export const emptyWorkspace = (id = randomUUID()) => ({
-  id, revision: 0, scenario: null, archives: [], activeArchiveId: null,
+  id, revision: 0, scenario: null, archives: [], activeArchiveId: null, operatorProfile: null, searchMode: null,
 });
 
 export function matches(workspace, expected) {
@@ -41,7 +41,7 @@ export function matches(workspace, expected) {
 
 export const workspaceVersion = ({ id, revision }) => ({ id, revision });
 
-function localFile(filename) {
+export function localFile(filename) {
   if (typeof filename !== "string" || !path.isAbsolute(filename))
     throw new Error("Choose an absolute local file path.");
   const folder = realpathSync(path.dirname(filename));
@@ -81,9 +81,21 @@ export class WorkspaceStore {
         this.db.prepare("INSERT INTO workspace VALUES (1, ?, 0, NULL, '[]', NULL)").run(randomUUID());
         this.db.exec("COMMIT");
       }
-      if (this.db.prepare("PRAGMA application_id").get().application_id !== applicationId ||
-          this.db.prepare("PRAGMA user_version").get().user_version !== 1)
+      if (this.db.prepare("PRAGMA application_id").get().application_id !== applicationId)
         throw new Error("Choose a RosterCore SQLite workspace.");
+      if (this.db.prepare("PRAGMA user_version").get().user_version === 1) {
+        this.db.exec("BEGIN IMMEDIATE");
+        if (this.db.prepare("PRAGMA user_version").get().user_version === 1)
+          this.db.exec(`
+            ALTER TABLE workspace ADD COLUMN operator_profile TEXT;
+            ALTER TABLE workspace ADD COLUMN search_mode TEXT
+              CHECK(search_mode IN ('AUTO', 'SINGLE', 'SCENARIO'));
+            PRAGMA user_version = 2;
+          `);
+        this.db.exec("COMMIT");
+      }
+      if (this.db.prepare("PRAGMA user_version").get().user_version !== 2)
+        throw new Error("Choose a compatible RosterCore SQLite workspace.");
       this.read();
     } catch (error) {
       this.db?.close();
@@ -100,6 +112,8 @@ export class WorkspaceStore {
       scenario: row.scenario === null ? null : JSON.parse(row.scenario),
       archives: JSON.parse(row.archives),
       activeArchiveId: row.active_archive_id,
+      operatorProfile: row.operator_profile === null ? null : JSON.parse(row.operator_profile),
+      searchMode: row.search_mode,
     };
   }
 
@@ -107,13 +121,15 @@ export class WorkspaceStore {
     const oldScenario = before.scenario === null ? null : JSON.stringify(before.scenario);
     const scenario = next.scenario === null ? null : JSON.stringify(next.scenario);
     const archives = JSON.stringify(next.archives);
+    const profile = next.operatorProfile == null ? null : JSON.stringify(next.operatorProfile);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const revision = before.revision + 1;
       const updated = this.db.prepare(`
-        UPDATE workspace SET revision = ?, scenario = ?, archives = ?, active_archive_id = ?
+        UPDATE workspace SET revision = ?, scenario = ?, archives = ?, active_archive_id = ?,
+          operator_profile = ?, search_mode = ?
         WHERE singleton = 1 AND id = ? AND revision = ?
-      `).run(revision, scenario, archives, next.activeArchiveId, before.id, before.revision);
+      `).run(revision, scenario, archives, next.activeArchiveId, profile, next.searchMode ?? null, before.id, before.revision);
       if (!updated.changes) throw new WorkspaceConflict();
       if (scenario !== null && scenario !== oldScenario)
         this.db.prepare("INSERT INTO scenario_revisions VALUES (?, ?, ?, ?, ?)")

@@ -325,8 +325,24 @@ void validateEvolution(const Json &j, bool workforceOnly) {
     }
   }
   Scenario scenario(j);
-  for (int w : scenario.weeks())
-    scenario.weekOptions(w);
+  const auto excludedProfiles =
+      j["calendar"].value("excludedWeekProfileIds", Json::array());
+  if (!excludedProfiles.empty() && j["schemaVersion"] < 4)
+    error("SCHEMA_VERSION", "/calendar/excludedWeekProfileIds",
+          "Recurring profile exclusions require scenario schema 4.");
+  refs(profiles, excludedProfiles, "/calendar/excludedWeekProfileIds");
+  for (int w : scenario.weeks()) {
+    auto options = scenario.weekOptions(w)["profileIds"];
+    auto excludedCount = std::count_if(
+        options.begin(), options.end(), [&](const Json &id) {
+          return std::find(excludedProfiles.begin(), excludedProfiles.end(),
+                           id) != excludedProfiles.end();
+        });
+    if (excludedCount > 0 && size_t(excludedCount) < options.size())
+      error("WEEK_EXCLUSION_AMBIGUOUS", "/calendar/excludedWeekProfileIds",
+            "Choose a fixed profile for " + date(w) +
+                " or give all its automatic profiles the same exclusion");
+  }
   for (int d : scenario.days)
     scenario.holiday(d);
   registry(scenario.duties(), "/dutyRequirements");

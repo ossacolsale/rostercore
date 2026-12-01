@@ -218,6 +218,8 @@ void publish(Json &s, Json &a, Json &catalogue, const std::string &at) {
   a["publishedLocks"] = a["result"]["assignments"];
   add(s["archiveState"]["publishedIds"], a["id"]);
   s.erase("proposal");
+  if (a["source"] == "manual-adjustment" || a["source"] == "reviewed-recalculation")
+    s.erase("replanning");
   validate(s);
   int first = std::max(day(s["calendar"]["start"]), day(a["period"]["start"])),
       last = std::min(day(s["calendar"]["end"]), day(a["period"]["end"]));
@@ -228,6 +230,8 @@ void publish(Json &s, Json &a, Json &catalogue, const std::string &at) {
     r.erase("fairness");
     r.erase("quality");
     r.erase("workload");
+    r.erase("rotations");
+    r.erase("phases");
     for (auto key :
          {"assignments", "coverage", "calendarStates", "calendarDays"})
       if (r.contains(key)) {
@@ -264,10 +268,31 @@ void complete(Json &s, Json &a, const std::string &through,
   ensure(!a.contains("completedThrough") ||
              day(through) >= day(a["completedThrough"]),
          "ARCHIVE_COMPLETION", "Completed history cannot be moved backwards");
+  for (const auto &locked : s["publishedAssignments"])
+    ensure(locked["date"] < s["calendar"]["start"] || locked["date"] >= a["period"]["start"],
+           "ACTUAL_GAP", "Confirm the earlier unrecorded official days before confirming this calendar.");
   auto replay = consolidate(originalScenario(a), a["result"], through);
   ensure(replay["status"] == "CONSOLIDATED", "ARCHIVE_COMPLETION",
          "Cannot independently replay the completed prefix");
   auto incoming = replay["scenario"]["history"];
+  // Replay confirmed deviations when advancing the same archive's prefix.
+  auto reconciled = s["history"].value("actualRevisions", Json::array());
+  std::set<std::string> editedDays;
+  std::map<std::string, Json> replayedCells;
+  for (const auto &row : incoming["assignments"])
+    replayedCells[cell(row)] = row;
+  const auto sourceHash = immutableHash(a);
+  for (const auto &entry : reconciled)
+    for (const auto &change : entry["changes"])
+      if (day(change["date"]) <= day(through) &&
+          (change["date"] < a["period"]["start"] ||
+           (entry["archiveId"] == a["id"] && entry["contextHash"] == sourceHash))) {
+          editedDays.insert(change["date"]);
+          if (change["after"].is_null()) replayedCells.erase(cell(change));
+          else replayedCells[cell(change)] = change["after"];
+      }
+  incoming["assignments"] = Json::array();
+  for (const auto &[key, row] : replayedCells) incoming["assignments"].push_back(row);
   for (auto &actual : incoming["assignments"])
     for (auto &official : s["publishedAssignments"])
       if (cell(actual) == cell(official))
@@ -307,6 +332,18 @@ void complete(Json &s, Json &a, const std::string &through,
     (void)key;
     s["history"]["fairnessSnapshots"].push_back(value);
   }
+  auto rotations = s["history"].value("rotationSnapshots", Json::array());
+  for (const auto &snapshot : incoming.value("rotationSnapshots", Json::array())) {
+    if (editedDays.contains(snapshot["date"])) continue;
+    auto existing = std::find_if(rotations.begin(), rotations.end(), [&](const Json &row) {
+      return row["ruleId"] == snapshot["ruleId"] && row["fingerprint"] == snapshot["fingerprint"] &&
+             row["date"] == snapshot["date"];
+    });
+    ensure(existing == rotations.end() || *existing == snapshot, "ROTATION_HISTORY",
+           "Consolidated combinations differ from the original dated archive.");
+    if (existing == rotations.end()) rotations.push_back(snapshot);
+  }
+  if (!rotations.empty()) s["history"]["rotationSnapshots"] = rotations;
   int stop = std::max(day(through), s["history"].contains("through")
                                         ? day(s["history"]["through"])
                                         : day(through));
@@ -360,6 +397,347 @@ void complete(Json &s, Json &a, const std::string &through,
   Scenario check(s);
   for (auto &p : check.activePolicies)
     historicalLedger(check, p["objective"]);
+}
+Json makeDraft(const Json &scenario, const Json &result, const Json &id,
+               const Json &at, const Json &source, const Json &supersedes = nullptr) {
+  Json a = {
+      {"format", "rostercore.schedule-archive"},
+      {"schemaVersion", 1},
+      {"id", id},
+      {"revision", 1},
+      {"scenarioId", scenario["id"]},
+      {"scenarioRevision", scenario["revision"]},
+      {"configurationHash", configurationHash(scenario)},
+      {"engineVersion", result["metadata"]["engineVersion"]},
+      {"solverVersion", result["metadata"]["backendVersion"]},
+      {"period",
+       {{"start", scenario["calendar"]["start"]},
+        {"end", scenario["calendar"]["end"]}}},
+      {"state", "DRAFT"},
+      {"createdAt", at},
+      {"source", source},
+      {"scenario", scenario},
+      {"scenarioEncoding", scenario.dump()},
+      {"result", result},
+      {"publishedLocks", Json::array()},
+      {"events",
+       Json::array({{{"state", "DRAFT"}, {"at", at}}})}};
+  if (!supersedes.is_null())
+    a["supersedesId"] = supersedes;
+  else if (scenario.contains("proposal"))
+    a["supersedesId"] = scenario["proposal"]["supersedesId"];
+  seal(a);
+  checkArchive(a);
+  return a;
+}
+
+using CellMap = std::map<std::pair<std::string, std::string>, Json>;
+std::pair<std::string, std::string> assignmentKey(const Json &row) {
+  return {row["employeeId"], row["date"]};
+}
+CellMap assignmentIndex(const Json &assignments) {
+  CellMap result;
+  for (const auto &row : assignments) result[assignmentKey(row)] = row;
+  return result;
+}
+Json assignmentRows(const CellMap &index) {
+  auto rows = Json::array();
+  for (const auto &[key, value] : index)
+    if (!value.is_null()) rows.push_back(value);
+  return rows;
+}
+Json difference(const CellMap &before, const CellMap &after) {
+  auto keys = before;
+  keys.insert(after.begin(), after.end());
+  auto rows = Json::array();
+  for (const auto &[key, value] : keys) {
+    auto a = before.contains(key) ? before.at(key) : Json(nullptr);
+    auto b = after.contains(key) ? after.at(key) : Json(nullptr);
+    if (a != b)
+      rows.push_back({{"employeeId", key.first}, {"date", key.second},
+                      {"before", a}, {"after", b}});
+  }
+  return rows;
+}
+void checkEdits(const Scenario &s, const Json &changes, int first, int last) {
+  std::set<std::pair<std::string, std::string>> cells;
+  for (const auto &row : changes) {
+    int d = day(row["date"]);
+    ensure(d >= first && d <= last, "ASSIGNMENT_DATE", "A change is outside the reviewed dates.");
+    ensure(cells.insert(assignmentKey(row)).second, "ASSIGNMENT_DUPLICATE",
+           "Each person and date can be changed once per proposal.");
+    ensure(std::any_of(s.employees.begin(), s.employees.end(), [&](const Employee &p) { return row["employeeId"] == p.id; }),
+           "REFERENCE", "Unknown person in the requested changes.");
+    ensure(row["shiftId"].is_null() ||
+           std::any_of(s.shifts.begin(), s.shifts.end(), [&](const Shift &t) { return row["shiftId"] == t.id; }),
+           "REFERENCE", "Unknown shift in the requested changes.");
+  }
+}
+std::set<std::string> changedPreferences(const Json &before, const Json &after) {
+  std::set<std::string> result;
+  auto worse = [](const Json &a, const Json &b) {
+    return checked(a["numerator"], b["denominator"], true) <
+           checked(b["numerator"], a["denominator"], true);
+  };
+  for (const auto &previous : before.value("fairness", Json::array()))
+    for (const auto &now : after.value("fairness", Json::array()))
+      if (previous["objectiveId"] == now["objectiveId"])
+        for (auto it = previous["metrics"].begin(); it != previous["metrics"].end(); ++it)
+          if (now["metrics"].contains(it.key()) && worse(it.value(), now["metrics"][it.key()]))
+            result.insert("FAIRNESS");
+  for (const auto &previous : before.value("rotations", Json::array()))
+    for (const auto &now : after.value("rotations", Json::array()))
+      if (previous["ruleId"] == now["ruleId"] && now["repetitions"] > previous["repetitions"])
+        result.insert("ROTATION");
+  for (const auto &previous : before.value("workload", Json::array()))
+    for (const auto &now : after.value("workload", Json::array()))
+      if (previous["ruleId"] == now["ruleId"] && previous["employeeId"] == now["employeeId"] &&
+          now["mode"] == "SOFT" && now["penalty"] > previous["penalty"])
+        result.insert("SPACING");
+  return result;
+}
+
+Json adjustedDraft(Json context, const Json &base, const Json *official,
+                   const Json &request, const std::string &at) {
+  const int first = day(request["from"]), last = day(request["through"]);
+  const bool repair = request["repair"];
+  ensure(base["state"] != "SUPERSEDED" &&
+         day(base["period"]["start"]) <= day(context["calendar"]["start"]) &&
+         (day(base["period"]["end"]) >= day(context["calendar"]["end"]) ||
+          (repair && last == day(context["calendar"]["end"]) && day(base["period"]["end"]) >= first - 1)) &&
+         first >= day(context["calendar"]["start"]) && last <= day(context["calendar"]["end"]) && first <= last,
+         "ASSIGNMENT_PERIOD", "Choose a saved calendar that covers the current planning horizon and the selected dates.");
+  ensure(repair || !request["changes"].empty(), "ASSIGNMENT_EMPTY", "Add at least one assignment change.");
+  checkEdits(Scenario(context), request["changes"], first, last);
+  auto before = assignmentIndex(base["result"]["assignments"]);
+  const std::string begin = context["calendar"]["start"], end = context["calendar"]["end"];
+  for (auto it = before.begin(); it != before.end(); )
+    if (it->first.second < begin || it->first.second > end) it = before.erase(it);
+    else ++it;
+  auto pinned = before;
+  if (repair) {
+    for (auto it = pinned.begin(); it != pinned.end(); ) {
+      int d = day(it->first.second);
+      if (d >= first && d <= last) it = pinned.erase(it);
+      else ++it;
+    }
+  }
+  for (const auto &row : request["changes"]) pinned[assignmentKey(row)] = row;
+  // The archive carries proposal context. The workspace retains its official locks
+  // until publication of the replacement.
+  if (official) {
+    const auto previousLocks = assignmentIndex((*official)["publishedLocks"]);
+    const auto keptInProposal = assignmentIndex(base["scenario"]["publishedAssignments"]);
+    auto locks = Json::array();
+    for (const auto &locked : context["publishedAssignments"]) {
+      int d = day(locked["date"]);
+      const auto key = assignmentKey(locked);
+      const bool reviewedEarlier = base["id"] != (*official)["id"] &&
+          !keptInProposal.contains(key);
+      if ((!reviewedEarlier && (d < first || d > last)) ||
+          !previousLocks.contains(key) || previousLocks.at(key) != locked)
+        locks.push_back(locked);
+    }
+    context["publishedAssignments"] = locks;
+    const auto earlier = base["scenario"].value("proposal", Json::object());
+    const std::string from = request["from"];
+    context["proposal"] = {{"supersedesId", (*official)["id"]},
+                           {"from", std::min(from, earlier.value("from", from))}};
+  } else {
+    context.erase("proposal");
+  }
+  context.erase("replanning");
+  context["schemaVersion"] = 4;
+  auto weeks = Json::array();
+  for (const auto &week : base["result"].value("weekAssignments", Json::array())) {
+    int d = day(week["week"]);
+    if (d >= isoMonday(day(begin)) && d <= day(end) &&
+        (!repair || (d < first && first > day(begin)) || (d + 6 > last && last < day(end))))
+      weeks.push_back(week);
+  }
+  auto fixed = Json::array();
+  for (const auto &[key, value] : pinned) fixed.push_back(value);
+  const bool reviewed = request.contains("reviewedAssignments");
+  if (reviewed) {
+    auto saved = assignmentIndex(request["reviewedAssignments"]);
+    ensure(saved.size() == request["reviewedAssignments"].size() && request.contains("reviewedWeeks"),
+           "ASSIGNMENT_REVIEW", "Review the repaired calendar again.");
+    for (const auto &[key, row] : pinned) {
+      auto found = saved.find(key);
+      ensure(row["shiftId"].is_null() ? found == saved.end() :
+          found != saved.end() && found->second["shiftId"] == row["shiftId"] &&
+          (!row.contains("intervals") || found->second["intervals"] == row["intervals"]),
+          "ASSIGNMENT_REVIEW", "The reviewed repair does not preserve the requested and protected assignments.");
+    }
+    for (const auto &[key, row] : saved)
+      ensure(pinned.contains(key) || (day(key.second) >= first && day(key.second) <= last),
+             "ASSIGNMENT_REVIEW", "The repair introduces an assignment outside the selected dates.");
+    fixed = request["reviewedAssignments"];
+    for (const auto &week : request["reviewedWeeks"]) weeks.push_back(week);
+  }
+  auto result = solveWithAssignments(context, fixed, weeks, request["from"], request["through"], repair && !reviewed);
+  if (result["status"] != "FEASIBLE" && result["status"] != "OPTIMAL")
+    return result;
+  auto out = response("PREVIEW");
+  out["archive"] = makeDraft(context, result, request["newId"], at,
+                            repair ? "reviewed-recalculation" : "manual-adjustment");
+  out["preview"] = {{"changes", difference(before, assignmentIndex(result["assignments"]))},
+                    {"preferences", changedPreferences(base["result"], result)},
+                    {"official", official != nullptr}};
+  return out;
+}
+
+Json reconcileActual(Json &current, Json &archive, const Json &request, const std::string &at) {
+  const bool correction = request["operation"] == "RECTIFY";
+  const int stop = day(request["through"]);
+  const int start = day(archive["period"]["start"]);
+  const int currentStart = day(current["calendar"]["start"]);
+  ensure(stop >= start && stop <= day(archive["period"]["end"]), "ACTUAL_PERIOD",
+         "Choose a date within the saved calendar.");
+  const auto sourceHash = immutableHash(archive);
+  auto journal = current["history"].value("actualRevisions", Json::array());
+  for (const auto &entry : journal)
+    ensure(entry["id"] != request["entryId"], "ACTUAL_DUPLICATE", "This change has already been recorded.");
+  if (correction) {
+    ensure(archive.contains("completedThrough") && stop <= day(archive["completedThrough"]) &&
+           current.contains("archiveState") && has(current["archiveState"]["completedIds"], archive["id"]),
+           "ACTUAL_CONTEXT", "Open the original completed calendar to correct its actual work.");
+  } else {
+    ensure(start <= currentStart && stop >= currentStart, "ACTUAL_GAP",
+           "Choose a calendar that covers the first unconfirmed day before recording this period.");
+  }
+
+  auto dated = originalScenario(archive);
+  Scenario old(dated);
+  resolveResultWeeks(old, archive["result"]);
+  checkEdits(old, request["changes"], correction ? start : currentStart, stop);
+  std::set<std::string> affected;
+  for (const auto &edit : request["changes"]) affected.insert(edit["date"]);
+  auto base = assignmentIndex(archive["result"]["assignments"]);
+  for (const auto &entry : journal) {
+    if (entry["archiveId"] == archive["id"] && entry["contextHash"] == sourceHash) {
+      for (const auto &row : entry["changes"]) {
+        if (row["after"].is_null()) base.erase(assignmentKey(row));
+        else base[assignmentKey(row)] = row["after"];
+      }
+    }
+  }
+
+  if (!correction) complete(current, archive, request["through"], at);
+  auto actual = assignmentIndex(current["history"]["assignments"]);
+  // Rebuild a day only when its source accounts for all its recorded cells.
+  // This avoids mixing different dated workforce contexts.
+  auto affectedCells = [&](const CellMap &index) {
+    CellMap cells;
+    for (const auto &[key, row] : index)
+      if (affected.contains(key.second)) cells[key] = row;
+    return cells;
+  };
+  ensure(affectedCells(base) == affectedCells(actual), "ACTUAL_CONTEXT",
+         "The recorded days differ from this calendar and its revisions. Open their original context.");
+  const auto before = affectedCells(actual);
+  for (const auto &row : request["changes"]) {
+    const auto key = assignmentKey(row);
+    if (row["shiftId"].is_null()) {
+      actual.erase(key);
+      continue;
+    }
+    const int d = day(row["date"]);
+    auto person = std::find_if(old.employees.begin(), old.employees.end(),
+                              [&](const Employee &e) { return e.id == key.first; });
+    auto shift = std::find_if(old.shifts.begin(), old.shifts.end(), [&](const Shift &t) { return row["shiftId"] == t.id; });
+    auto concrete = old.intervals(int(person - old.employees.begin()), d, int(shift - old.shifts.begin()));
+    ensure(!concrete.is_null(), "ACTUAL_INTERVALS",
+           "No original dated hours exist for this person and shift. Recover the dated context first.");
+    auto assignment = row;
+    assignment["intervals"] = concrete["intervals"];
+    assignment["variantId"] = concrete["id"];
+    if (!old.profile(d).empty()) assignment["weekProfileId"] = old.profile(d);
+    actual[key] = assignment;
+  }
+  auto edited = affectedCells(actual);
+  auto changes = difference(before, edited);
+  ensure(!changes.empty(), "ASSIGNMENT_EMPTY", "There are no differences to record.");
+
+  // Compare neighboring actual intervals as facts. Overnight work across two
+  // dates cannot be entered twice for the same person.
+  auto nextHistory = assignmentRows(actual);
+  for (const auto &[key, row] : edited) {
+    int d = day(key.second);
+    auto extent = [&](const Json &a) {
+      return requirementSpans(old, Json{{"intervals", a.value("intervals", Json::array())}}, day(a["date"]));
+    };
+    auto spans = extent(row);
+    for (int delta : {-1, 1}) {
+      auto neighbor = actual.find({key.first, date(d + delta)});
+      if (neighbor == actual.end()) continue;
+      // Earlier native archives can omit concrete intervals. In that case the
+      // immutable original variant supplies them for the structural check.
+      auto adjacent = neighbor->second;
+      if (!adjacent.contains("intervals")) {
+        auto e = std::find_if(old.employees.begin(), old.employees.end(), [&](const Employee &p) { return p.id == key.first; });
+        auto t = std::find_if(old.shifts.begin(), old.shifts.end(), [&](const Shift &s) { return adjacent["shiftId"] == s.id; });
+        ensure(e != old.employees.end() && t != old.shifts.end(), "ACTUAL_CONTEXT", "Missing original neighboring assignment context.");
+        auto concrete = old.intervals(int(e - old.employees.begin()), d + delta, int(t - old.shifts.begin()));
+        ensure(!concrete.is_null(), "ACTUAL_CONTEXT", "Missing original neighboring assignment hours.");
+        adjacent["intervals"] = concrete["intervals"];
+      }
+      for (const auto &[left, right] : spans)
+        for (const auto &[otherLeft, otherRight] : extent(adjacent))
+          ensure(std::max(left, otherLeft) >= std::min(right, otherRight),
+                 "ACTUAL_OVERLAP", "Actual work intervals for the same person overlap across two dates.");
+    }
+  }
+
+  // Audit the observed part of the original horizon as a fixed plan. The
+  // verdict is evidence on the receipt, never a condition for observed work.
+  auto audit = dated;
+  audit["calendar"]["end"] = request["through"];
+  audit["publishedAssignments"] = Json::array();
+  audit.erase("replanning");
+  audit.erase("proposal");
+  audit["search"]["maxTimeSeconds"] = 2;
+  audit["search"]["workers"] = 1;
+  audit["search"]["deterministic"] = true;
+  auto auditRows = Json::array(), auditWeeks = Json::array();
+  for (const auto &[key, row] : actual)
+    if (day(row["date"]) >= start && day(row["date"]) <= stop) auditRows.push_back(row);
+  for (const auto &week : archive["result"].value("weekAssignments", Json::array()))
+    if (day(week["week"]) <= stop) auditWeeks.push_back(week);
+  auto diagnostics = Json::array();
+  auto record = [&](const Json &item) {
+    diagnostics.push_back({{"code", item["code"]}, {"path", item["path"]}, {"message", item["message"]}});
+  };
+  try {
+    auto checked = solveWithAssignments(audit, auditRows, auditWeeks, audit["calendar"]["start"], request["through"], false);
+    for (const auto &diagnostic : checked["diagnostics"]) record(diagnostic);
+    if (checked["status"] != "FEASIBLE" && diagnostics.empty())
+      record({{"code", "ACTUAL_CHECK_UNPROVED"}, {"path", "/changes"},
+              {"message", "Compatibility with planning rules could not be established."}});
+  } catch (const Error &error) {
+    record({{"code", error.code}, {"path", error.path}, {"message", error.what()}});
+  }
+
+  current["history"]["assignments"] = nextHistory;
+  auto rotations = Json::array();
+  for (const auto &row : current["history"].value("rotationSnapshots", Json::array()))
+    if (!affected.contains(row["date"])) rotations.push_back(row);
+  for (const auto &row : rotationSnapshots(old, assignmentRows(edited), stop))
+    rotations.push_back(row);
+  if (!rotations.empty() || current["history"].contains("rotationSnapshots"))
+    current["history"]["rotationSnapshots"] = rotations;
+  auto entry = Json{{"schemaVersion", 1}, {"id", request["entryId"]}, {"archiveId", archive["id"]},
+                    {"contextHash", sourceHash}, {"sourceArchiveRevision", request["archiveRevision"]},
+                    {"recordedRevision", current["revision"].get<int>() + 1}, {"at", at}, {"mode", request["operation"]},
+                    {"through", request["through"]}, {"changes", changes}, {"diagnostics", diagnostics}};
+  if (request.contains("reason")) entry["reason"] = request["reason"];
+  current["schemaVersion"] = 4;
+  current["history"]["actualRevisions"].push_back(entry);
+  validate(current);
+  Scenario continuity(current);
+  for (const auto &policy : continuity.activePolicies)
+    historicalLedger(continuity, policy["objective"]);
+  return entry;
 }
 std::string quoted(std::string text) {
   if (!text.empty() &&
@@ -421,40 +799,30 @@ Json archiveOperation(const Json &scenario, const Json &request) {
   auto out = response(dry ? "PREVIEW" : "IMPORTED");
   Json overlap = Json::array();
   if (operation == "CREATE") {
-    Json a = {
-        {"format", "rostercore.schedule-archive"},
-        {"schemaVersion", 1},
-        {"id", request["id"]},
-        {"revision", 1},
-        {"scenarioId", scenario["id"]},
-        {"scenarioRevision", scenario["revision"]},
-        {"configurationHash", configurationHash(scenario)},
-        {"engineVersion", request["result"]["metadata"]["engineVersion"]},
-        {"solverVersion", request["result"]["metadata"]["backendVersion"]},
-        {"period",
-         {{"start", scenario["calendar"]["start"]},
-          {"end", scenario["calendar"]["end"]}}},
-        {"state", "DRAFT"},
-        {"createdAt", request["createdAt"]},
-        {"source", request["source"]},
-        {"scenario", scenario},
-        {"scenarioEncoding", scenario.dump()},
-        {"result", request["result"]},
-        {"publishedLocks", Json::array()},
-        {"events",
-         Json::array({{{"state", "DRAFT"}, {"at", request["createdAt"]}}})}};
-    if (request.contains("supersedesId"))
-      a["supersedesId"] = request["supersedesId"];
-    else if (scenario.contains("proposal"))
-      a["supersedesId"] = scenario["proposal"]["supersedesId"];
-    seal(a);
-    checkArchive(a);
+    auto a = makeDraft(scenario, request["result"], request["id"], request["createdAt"],
+                       request["source"], request.value("supersedesId", Json(nullptr)));
     ensure(!ids.contains(a["id"]), "ARCHIVE_IDENTITY",
            "Choose a new ID for every generated revision");
     catalogue.push_back(a);
     out["archive"] = a;
     if (!dry)
       out["status"] = "ARCHIVED";
+  } else if (operation == "ADJUST") {
+    auto &base = find(request["id"]);
+    identities(current, base);
+    ensure(base["revision"] == request["archiveRevision"], "REVISION_CONFLICT",
+           "The saved calendar changed. Review the changes again.");
+    ensure(!ids.contains(request["newId"]), "ARCHIVE_IDENTITY", "Choose a new revision ID.");
+    auto publications = current.value("archiveState", Json::object()).value("publishedIds", Json::array());
+    const Json *official = has(publications, base["id"]) ? &base : nullptr;
+    if (!official && base.contains("supersedesId") && has(publications, base["supersedesId"]))
+      official = &find(base["supersedesId"]);
+    auto adjusted = adjustedDraft(current, base, official, request, at);
+    if (adjusted["status"] != "PREVIEW" || dry) return adjusted;
+    catalogue.push_back(adjusted["archive"]);
+    adjusted["status"] = "ARCHIVED";
+    adjusted["archives"] = catalogue;
+    return adjusted;
   } else if (operation == "IMPORT") {
     Json incoming = request["archive"];
     checkArchive(incoming);
@@ -497,6 +865,25 @@ Json archiveOperation(const Json &scenario, const Json &request) {
     out["archive"] = a;
     if (!dry)
       out["status"] = "CONSOLIDATED";
+  } else if (operation == "RECONCILE" || operation == "RECTIFY") {
+    auto &base = find(request["id"]);
+    identities(current, base);
+    ensure(base["revision"] == request["archiveRevision"], "REVISION_CONFLICT",
+           "The saved calendar changed. Review actual work again.");
+    ensure(request.contains("at"), "ACTUAL_TIMESTAMP", "Record when the actual work was confirmed.");
+    auto entry = reconcileActual(current, base, request, at);
+    out["preview"] = {{"actual", entry}, {"needsReview", Json::array()}};
+    for (const auto &other : catalogue)
+      if (other["scenarioId"] == current["id"] && other["state"] != "SUPERSEDED" &&
+          other["period"]["end"] >= current["calendar"]["start"])
+        out["preview"]["needsReview"].push_back(other["id"]);
+    if (!dry) {
+      current["revision"] = scenario["revision"].get<int>() + 1;
+      out["scenario"] = current;
+      out["archives"] = catalogue;
+      out["status"] = "CONSOLIDATED";
+    }
+    return out;
   } else if (operation == "REBUILD_HISTORY") {
     Json contexts = {{"format", "rostercore.history-contexts"},
                      {"schemaVersion", 1},
@@ -504,13 +891,26 @@ Json archiveOperation(const Json &scenario, const Json &request) {
     std::set<std::string> dates;
     for (auto &actual : current["history"]["assignments"])
       dates.insert(actual["date"]);
+    const auto journal = current["history"].value("actualRevisions", Json::array());
     for (auto &atDate : dates) {
       const Json *found = nullptr;
+      const Json *origin = nullptr;
+      for (const auto &entry : journal)
+        if (std::any_of(entry["changes"].begin(), entry["changes"].end(),
+                        [&](const Json &change) { return change["date"] == atDate; }))
+          origin = &entry;
       for (auto &a : catalogue)
         if (a["scenarioId"] == current["id"] &&
             a.contains("completedThrough") &&
             a["period"]["start"].get<std::string>() <= atDate &&
             a["completedThrough"].get<std::string>() >= atDate) {
+          if (origin) {
+            if ((*origin)["archiveId"] == a["id"] && (*origin)["contextHash"] == immutableHash(a)) {
+              found = &a;
+              break;
+            }
+            continue;
+          }
           bool same = true;
           for (auto &actual : current["history"]["assignments"])
             if (actual["date"] == atDate) {
@@ -531,6 +931,13 @@ Json archiveOperation(const Json &scenario, const Json &request) {
                  ". Import original historical contexts explicitly; no quota "
                  "weights were guessed.");
       auto context = originalScenario(*found);
+      if (context.contains("weekConfiguration"))
+        for (const auto &week : (*found)["result"].value("weekAssignments", Json::array()))
+          if (day(week["week"]) == isoMonday(day(atDate)) && week["profileId"] != "") {
+            auto &history = context["weekConfiguration"]["history"];
+            if (std::none_of(history.begin(), history.end(), [&](const Json &row) { return row["week"] == week["week"]; }))
+              history.push_back({{"week", week["week"]}, {"profileId", week["profileId"]}});
+          }
       context["calendar"]["start"] = atDate;
       context["calendar"]["end"] = atDate;
       context["history"] = {{"assignments", Json::array()},

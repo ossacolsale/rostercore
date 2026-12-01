@@ -142,6 +142,26 @@ export function summarizeChanges(
             : "calendar days",
         ),
       });
+    if (kind === "CREATE_ROTATION_RULE" || kind === "REPLACE_ROTATION_RULE") {
+      const rule = v as unknown as NonNullable<Scenario["rotationRules"]>[number];
+      const slots = "positions" in rule ? rule.positions : [rule.group];
+      const description = slots.map((slot) => [
+        labels(slot.selector.employeeIds, s.employees) || labels(slot.selector.typeIds, s.employeeTypes) ||
+          labels(slot.selector.groupIds, s.groups) || t("Eligible people"),
+        labels(slot.shiftIds, s.shifts),
+      ].join(" · ")).join(" / ");
+      const scoped = rule.scope ?? {};
+      return t("Prefer varied groups of {size} · {event} · {targets} · from {date} · priority {priority}.", {
+        size: "positions" in rule ? rule.positions.length : rule.size,
+        event: t("positions" in rule ? "distinguishable positions on the same day" :
+          rule.event === "SHIFT" ? "same shift" : "same day"),
+        targets: [description, labels(scoped.weekProfileIds, s.weekProfiles ?? []),
+          scoped.start, scoped.end, scoped.weekdays?.join(", ")].filter(Boolean).join(" · "),
+        date: rule.startOn, priority: rule.priority,
+      });
+    }
+    if (kind === "DELETE_ROTATION_RULE")
+      return t("Remove rotation preference {id}.", { id: String(op.id) });
     if (kind === "SET_CALENDAR")
       return t(
         "Change the planning period to {start} - {end} and review opening-day settings.",

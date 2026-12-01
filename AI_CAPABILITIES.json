@@ -1,7 +1,7 @@
 {
   "format": "rostercore.ai-capabilities",
   "schemaVersion": 1,
-  "engineVersion": "0.7.0",
+  "engineVersion": "0.8.0",
   "scenarioVersions": [
     1,
     2,
@@ -16,7 +16,10 @@
     "rostercore.hr-events",
     "rostercore.history-contexts",
     "rostercore.schedule-archive",
-    "rostercore.workspace-backup"
+    "rostercore.workspace-backup",
+    "rostercore.operator-profile",
+    "rostercore.setup",
+    "rostercore.application-backup"
   ],
   "operations": [
     {
@@ -365,6 +368,29 @@
       ]
     },
     {
+      "name": "CREATE_ROTATION_RULE",
+      "required": [
+        "op",
+        "value"
+      ]
+    },
+    {
+      "name": "REPLACE_ROTATION_RULE",
+      "required": [
+        "op",
+        "value",
+        "expectedEntityHash"
+      ]
+    },
+    {
+      "name": "DELETE_ROTATION_RULE",
+      "required": [
+        "op",
+        "id",
+        "expectedEntityHash"
+      ]
+    },
+    {
       "name": "CREATE_EMPLOYEE",
       "required": [
         "op",
@@ -454,7 +480,8 @@
     "POLICY": "policies",
     "COVERAGE": "dutyRequirements",
     "TEMPORAL_RULE": "temporalRules",
-    "SPACING_RULE": "spacingRules"
+    "SPACING_RULE": "spacingRules",
+    "ROTATION_RULE": "rotationRules"
   },
   "timeConventions": {
     "scenarioPeriod": "inclusive dates",
@@ -472,6 +499,7 @@
     "desired week frequency",
     "stability if BEFORE_FAIRNESS",
     "fairness and soft spacing by ascending priority",
+    "rotation preferences by ascending priority",
     "stability if AFTER_FAIRNESS"
   ],
   "unsupported": [
@@ -482,6 +510,8 @@
     "burden points",
     "arbitrary IANA elapsed-time zones",
     "automatic hard-rule relaxation",
+    "hard rotation constraints",
+    "rolling rotation windows",
     "automatic publication or completion",
     "remote mandatory AI service"
   ],
@@ -492,6 +522,7 @@
     "04-marco-unexpected-absence.json",
     "05-evening-shift.json",
     "06-special-sunday-manager.json",
-    "07-new-colleague-fairness.json"
+    "07-new-colleague-fairness.json",
+    "08-varied-closing-teams.json"
   ]
 }

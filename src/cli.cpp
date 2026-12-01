@@ -95,7 +95,10 @@ int main(int argc, char **argv) {
       throw Error("ARGUMENTS", "/", "Missing input file; use - for stdin");
     auto j = read(argv[2]);
     Json out;
-    if (command == "validate") {
+    if (command == "validate-profile") {
+      validateSchema(j, "operator-profile");
+      out = response("VALID");
+    } else if (command == "validate") {
       validate(j);
       out = response("VALID");
       out["diagnostics"] = configurationDiagnostics(j);

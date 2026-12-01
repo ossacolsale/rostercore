@@ -18,6 +18,7 @@ import {
 import { summarizeChanges } from "./change-summary";
 import { notifyError, notifyResult } from "./notifications";
 import { Modal } from "./review-dialog";
+import { GuidePanel, type OperatorAction, type SearchMode } from "./operator-profile";
 export function CalendarChanges({
   s,
   archive,
@@ -27,6 +28,8 @@ export function CalendarChanges({
   initialPerson,
   peopleOnly = false,
   initialAction = "ABSENCE",
+  operator,
+  preference,
   onClose,
 }: {
   s: Scenario;
@@ -37,6 +40,8 @@ export function CalendarChanges({
   initialPerson?: string;
   peopleOnly?: boolean;
   initialAction?: string;
+  operator?: OperatorAction;
+  preference?: SearchMode | null;
   onClose: () => void;
 }) {
   const { t, diagnostic } = useI18n();
@@ -67,7 +72,8 @@ export function CalendarChanges({
     [doc, setDoc] = useState<ChangeSet>(),
     [error, setError] = useState<Result>(),
     [working, setWorking] = useState(false),
-    [regenerate, setRegenerate] = useState(true);
+    [regenerate, setRegenerate] = useState(!operator || operator.showOptions === true),
+    [searchMode, setSearchMode] = useState<SearchMode>(preference ?? "AUTO");
   const earliest =
     !["RENAME", "REMOVE_ABSENCE"].includes(action) && s.history.through && s.history.through >= from
       ? s.history.through
@@ -276,6 +282,7 @@ export function CalendarChanges({
         ? await run(regeneration ? "regenerate" : "solve", {
             proposal: review.proposal,
             document: regeneration,
+            searchMode,
           })
         : await applyReviewedChange(review, s, run, regenerate && action !== "RENAME" ? regeneration : undefined);
       if (
@@ -300,9 +307,8 @@ export function CalendarChanges({
     { id: "PERSON", label: t("Add a colleague") },
     { id: "CONTRACT", label: t("Change a contract") },
     { id: "PATTERN", label: t("Change a work pattern") },
-    { id: "REGENERATE", label: t("Regenerate future dates") },
   ];
-  const title = peopleOnly
+  const title = operator?.id === "REGENERATE" ? "Regenerate future shifts" : peopleOnly
     ? initialAction === "PERSON" ? "Add a colleague" : initialAction === "ABSENCE" ? "Record leave or absence" : "Edit person"
     : "Modify planning";
   return (
@@ -345,12 +351,15 @@ export function CalendarChanges({
           )}
         </button>
       </>}>
+      <GuidePanel guide={operator?.guide} />
       {!review ? (
         <>
-          <Select
+          {operator?.id !== "REGENERATE" && <Select
             label={t("What do you want to do?")}
             value={action}
-            options={options.filter(({ id }) => !peopleOnly || !["REGENERATE", "HOURS", "CLOSURE"].includes(id))}
+            options={options.filter(({ id }) => operator?.id === "ABSENCE"
+              ? ["ABSENCE", "REMOVE_ABSENCE"].includes(id)
+              : !peopleOnly || !["REGENERATE", "HOURS", "CLOSURE"].includes(id))}
             onChange={(v) => {
               setAction(v);
               if (v === "RENAME") setName(s.employees.find((employee) => employee.id === person)?.label ?? "");
@@ -358,9 +367,9 @@ export function CalendarChanges({
               setDoc(undefined);
               setError(undefined);
             }}
-          />
+          />}
           {!["PERSON", "HOURS", "CLOSURE", "REGENERATE"].includes(action) && (
-            <Select
+            <div data-guide="absence.person"><Select
               label={t("Person")}
               value={person}
               options={s.employees}
@@ -370,7 +379,7 @@ export function CalendarChanges({
                 setAbsence("");
                 setDoc(undefined);
               }}
-            />
+            /></div>
           )}
           {["ABSENCE", "REMOVE_ABSENCE"].includes(action) && (
             <>
@@ -413,7 +422,7 @@ export function CalendarChanges({
             </>
           )}
           {!["RENAME", "REMOVE_ABSENCE"].includes(action) && <div className="row">
-            <Text
+            <div data-guide={action === "REGENERATE" ? "regeneration.start" : "absence.start"}><Text
               label={t("Effective from")}
               type="date"
               value={from}
@@ -421,9 +430,9 @@ export function CalendarChanges({
                 setFrom(v);
                 setDoc(undefined);
               }}
-            />
+            /></div>
             {["ABSENCE", "CLOSURE"].includes(action) && (
-              <Text
+              <div data-guide="absence.end"><Text
                 label={t("Through, inclusive")}
                 type="date"
                 value={end}
@@ -431,7 +440,7 @@ export function CalendarChanges({
                   setEnd(v);
                   setDoc(undefined);
                 }}
-              />
+              /></div>
             )}
           </div>}
           {["PERSON", "RENAME"].includes(action) && (
@@ -573,7 +582,7 @@ export function CalendarChanges({
                 )}
             </div>
           )}
-          {archive && action !== "REGENERATE" && (
+          {archive && action !== "REGENERATE" && (!operator || operator.showOptions) && (
             <label>
               <input
                 type="checkbox"
@@ -586,7 +595,7 @@ export function CalendarChanges({
         </>
       ) : (
         <>
-          <ul className="change-summary">
+          <ul className="change-summary" data-guide={action === "REGENERATE" ? "regeneration.review" : "absence.review"}>
             {(action === "REGENERATE"
               ? [
                   t(
@@ -610,6 +619,9 @@ export function CalendarChanges({
               )}
             </p>
           )}
+          {action === "REGENERATE" && <label><input type="checkbox" checked={searchMode === "AUTO"}
+            onChange={(event) => setSearchMode(event.target.checked ? "AUTO" : "SINGLE")} />
+            {t("Use all available resources to speed up calculation")}</label>}
           <p>
             {t("Confirmed work and its historical balances are preserved.")}
           </p>

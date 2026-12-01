@@ -25,6 +25,7 @@ import {
 import { CalendarGrid, PdfPreview } from "./calendar-view";
 import { Text, Select, Multi } from "./editors";
 import { useI18n } from "./i18n";
+import { GuidePanel, type OperatorAction } from "./operator-profile";
 import { coreAction } from "./api";
 import { notifyError } from "./notifications";
 import { download } from "./model";
@@ -49,21 +50,44 @@ export function exportFonts() {
 export function ExportDialog({
   archive,
   initial,
+  operator,
   onClose,
 }: {
   archive: ScheduleArchive;
   initial?: ViewOptions;
+  operator?: OperatorAction;
   onClose: () => void;
 }) {
   const { t, language, localizeError, diagnostic } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
-  const [o, setO] = useState<ViewOptions>(() => ({
-    ...(initial ?? defaultViewOptions(archive)),
-    includeAbsenceReasons: false,
-  }));
+  const defaults = operator?.defaults;
+  const [o, setO] = useState<ViewOptions>(() => {
+    const options = { ...(initial ?? defaultViewOptions(archive)), includeAbsenceReasons: false };
+    if (!defaults) return options;
+    if (defaults.period) Object.assign(options, shortcutPeriod(
+      defaults.period === "HORIZON" ? "ALL" : defaults.period, initial?.start ?? archive.period.start, archive));
+    if (defaults.employeeIds) options.employeeSelection = { ...options.employeeSelection, all: false,
+      employeeIds: defaults.employeeIds.filter((id) => archive.scenario.employees.some((person) => person.id === id)) };
+    if (defaults.shiftIds) options.shiftSelection = { ...options.shiftSelection, mode: "MANUAL",
+      shiftIds: defaults.shiftIds.filter((id) => archive.scenario.shifts.some((shift) => shift.id === id)) };
+    options.showAbsences = defaults.showAbsences ?? options.showAbsences;
+    options.showRest = defaults.showRest ?? options.showRest;
+    options.showClosuresAndHolidays = defaults.showClosuresAndHolidays ?? options.showClosuresAndHolidays;
+    return options;
+  });
   const [p, setP] = useState<Presentation>({
     ...defaultPresentation(),
     language,
+    ...(defaults?.layout ? { layout: defaults.layout } : {}),
+    ...(defaults?.orientation ? { orientation: defaults.orientation } : {}),
+    ...(defaults?.mode ? { mode: defaults.mode } : {}),
+    ...(defaults?.paper ? { paper: defaults.paper } : {}),
+    compactHeader: defaults?.compactHeader,
+    monthPerPage: defaults?.monthPerPage,
+    showLegendHours: defaults?.showLegendHours,
+    business: defaults?.business ?? "",
+    showPublishedDate: defaults?.showPublishedDate ?? false,
+    showRevision: defaults?.showRevision ?? false,
   });
   const [format, setFormat] = useState("PDF"),
     [preset, setPreset] = useState("CUSTOM"),
@@ -247,7 +271,7 @@ export function ExportDialog({
   return (
     <dialog
       ref={ref}
-      className="export-dialog"
+      className={`export-dialog${operator && !operator.showOptions ? " simple-operator-export" : ""}`}
       aria-label={t("Export calendar")}
       onCancel={(e) => {
         e.preventDefault();
@@ -266,6 +290,7 @@ export function ExportDialog({
           ×
         </button>
       </header>
+      <GuidePanel guide={operator?.guide} />
       <div className="export-body">
         <aside className="export-options">
           <Select
@@ -367,7 +392,7 @@ export function ExportDialog({
                     }
                   />
                 )}
-              <details open>
+              <details open data-guide="print.period">
                 <summary>{t("Period and people")}</summary>
                 <Text
                   label={t("Selected date")}
@@ -625,6 +650,12 @@ export function ExportDialog({
               </details>
               {format === "PDF" && (
                 <>
+                  {p.mode === "COMPACT" && ["MONTH", "GRID"].includes(p.layout) &&
+                    <label>
+                      <input type="checkbox" checked={p.showLegendHours ?? false}
+                        onChange={(event) => setP({ ...p, showLegendHours: event.target.checked })} />
+                      {t("Show working hours in the legend")}
+                    </label>}
                   <fieldset className="print-day-filters">
                     <legend>{t("Days to omit from PDF")}</legend>
                     <p className="hint">
@@ -682,7 +713,7 @@ export function ExportDialog({
                       ),
                     )}
                   </fieldset>
-                  <details open>
+                  <details open={!operator || operator.showOptions}>
                     <summary>{t("PDF layout")}</summary>
                     <Select
                       label={t("Cell detail")}
@@ -701,19 +732,26 @@ export function ExportDialog({
                       options={[
                         { id: "WEEK", label: t("Weekly grid") },
                         { id: "MONTH", label: t("Monthly grid") },
+                        { id: "GRID", label: t("Monthly calendar by week") },
                         { id: "PERSON", label: t("List by employee") },
                       ]}
                       onChange={(v) =>
                         setP({ ...p, layout: v as Presentation["layout"] })
                       }
                     />
+                    <label><input type="checkbox" checked={p.monthPerPage ?? false}
+                      disabled={!["MONTH", "GRID"].includes(p.layout)}
+                      onChange={(e) => setP({ ...p, monthPerPage: e.target.checked, ...(e.target.checked ? { paper: "A4" } : {}) })} />
+                      {t("One month per A4 page")}</label>
+                    <label><input type="checkbox" checked={p.compactHeader ?? false}
+                      onChange={(e) => setP({ ...p, compactHeader: e.target.checked })} />{t("Compact heading")}</label>
                     <div className="row">
                       <Select
                         label={t("Paper size")}
-                        value={p.paper}
+                        value={p.monthPerPage && ["MONTH", "GRID"].includes(p.layout) ? "A4" : p.paper}
                         options={[
                           { id: "A4", label: "A4" },
-                          { id: "A3", label: "A3" },
+                          ...(!p.monthPerPage || !["MONTH", "GRID"].includes(p.layout) ? [{ id: "A3", label: "A3" }] : []),
                         ]}
                         onChange={(v) =>
                           setP({ ...p, paper: v as Presentation["paper"] })
@@ -820,7 +858,10 @@ export function ExportDialog({
             </p>
           )}
         </aside>
-        <section className="export-preview" aria-live="polite">
+        <section className="export-preview" aria-live="polite" data-guide="print.preview">
+          {format === "PDF" && pdf?.monthOverflow && <p className="warning" role="status">
+            {t("The selected data takes more than one page per month. Use fewer fields, change orientation or layout, or keep the extra pages.")}
+          </p>}
           {error && (
             <p role="alert" className="error">
               {localizeError(error)}

@@ -133,7 +133,7 @@ export function WorkspaceFiles({ workspace, location, task, busy, onLocation, on
               <button onClick={() => onChoose?.("create")}>{t("New workspace")}</button>
               <button onClick={() => onChoose?.("connect")}>{t("Connect to a shared workspace")}</button>
             </>}
-            {location.mode === "CLIENT" &&
+            {location.mode === "CLIENT" && !location.preconfigured &&
               <button onClick={() => control({ operation: "DISCONNECT" })}>{t("Return to local workspace")}</button>}
             {onDemo && <button className="quiet" onClick={onDemo}><Icon name="demo" />{t("Try an isolated demo")}</button>}
           </div>

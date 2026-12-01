@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — 2026-12-01
+
+- Guide operators through workspace setup, period selection and calendar generation or recalculation.
+- Review batches of shift swaps, replacements and leave in the calendar, with native verification and optional assisted recalculation.
+- Keep planned shifts and actual work separate, with a versioned journal for corrections and continuity checks for future periods.
+- Export compact monthly A4 calendars with configurable headings and optional working hours in the legend.
+- Support recurring exclusions and rotation preferences. Use the configured parallel workers in CP-SAT while enforcing all mandatory rules.
+
 ## 0.7.0 — 2026-11-24
 
 - Desktop app for Windows 11 x64 and Ubuntu 24.04 LTS x64 or newer. Use the Windows installer or portable executable. On Linux, install the DEB with `sudo apt install ./rostercore_0.7.0_amd64.deb`, or make the AppImage executable and launch it. The AppImage supports extract-and-run on systems without FUSE.

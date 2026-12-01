@@ -1,5 +1,5 @@
 import { ExportDialog } from "./calendar-export-dialog";
-import { calendarToday } from "./work-completion";
+import { calendarToday, shiftDate } from "./work-completion";
 import { useState } from "react";
 import { type Scenario, type Result, download } from "./model";
 import { useI18n } from "./i18n";
@@ -41,6 +41,7 @@ export function ScheduleLibrary({
   activeId,
   run,
   onCompare,
+  calendarOnly = false,
   comparisonScenarioId,
 }: {
   comparisonScenarioId?: string;
@@ -52,6 +53,7 @@ export function ScheduleLibrary({
     extra?: Record<string, unknown>,
   ) => Promise<Result | undefined>;
   onCompare: (result: Result) => void;
+  calendarOnly?: boolean;
 }) {
   const { t } = useI18n();
   const [pending, setPending] = useState<{
@@ -106,9 +108,9 @@ export function ScheduleLibrary({
     <section className="panel schedule-library">
       <div className="section-head">
         <h2>{t("Saved calendars")}</h2>
-        <button onClick={() => backup()}>{t("Export complete workspace backup")}</button>
+        {!calendarOnly && <button onClick={() => backup()}>{t("Export complete workspace backup")}</button>}
       </div>
-      {s.history.assignments.length > 0 && <details>
+      {!calendarOnly && s.history.assignments.length > 0 && <details>
         <summary>{t("Confirmed work and history")}</summary>
         <div className="row">
           <button onClick={() => backup(true)}>{t("Export consolidated history with context")}</button>
@@ -129,6 +131,7 @@ export function ScheduleLibrary({
           <ArchiveCard
             key={a.id}
             a={a}
+            calendarOnly={calendarOnly}
             s={s}
             active={a.id === activeId}
             onReview={review}
@@ -225,6 +228,7 @@ function ArchiveCard({
   onRead,
   onCompare,
   canCompare,
+  calendarOnly,
 }: {
   a: ScheduleArchive;
   s: Scenario;
@@ -233,14 +237,16 @@ function ArchiveCard({
   onRead: (request: ArchiveRequest) => Promise<Result | undefined>;
   onCompare: () => void;
   canCompare: boolean;
+  calendarOnly: boolean;
 }) {
   const { t, locale } = useI18n();
+  const yesterday = shiftDate(calendarToday(s.calendar.timezone), -1);
   const [exporting, setExporting] = useState(false),
     [actualConfirmed, setActualConfirmed] = useState(false);
   const [through, setThrough] = useState(
       a.completedThrough ??
-        (calendarToday(s.calendar.timezone) < a.period.end
-          ? calendarToday(s.calendar.timezone)
+        (yesterday < a.period.end
+          ? yesterday
           : a.period.end),
     ),
     [from, setFrom] = useState(
@@ -259,7 +265,7 @@ function ArchiveCard({
         <button onClick={() => onRead({ operation: "OPEN", id: a.id })}>
           {t("Open calendar")}
         </button>
-        <button onClick={() => setExporting(true)}>
+        {!calendarOnly && <><button onClick={() => setExporting(true)}>
           {t("Export calendar")}
         </button>
         <button
@@ -274,9 +280,9 @@ function ArchiveCard({
           onClick={onCompare}
         >
           {t("Compare with current calendar")}
-        </button>
+        </button></>}
       </div>
-      {a.scenarioId === s.id && a.state !== "SUPERSEDED" && (
+      {!calendarOnly && a.scenarioId === s.id && a.state !== "SUPERSEDED" && (
         <details>
           <summary>{t("Publication, completed work and revisions")}</summary>
           <div className="row">
@@ -300,7 +306,7 @@ function ArchiveCard({
               {t("I confirm these shifts were actually worked")}
             </label>
             <button
-              disabled={!actualConfirmed}
+              disabled={!actualConfirmed || through < a.period.start || through > yesterday}
               onClick={() =>
                 onReview({ operation: "COMPLETE", id: a.id, through })
               }

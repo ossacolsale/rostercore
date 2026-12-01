@@ -102,7 +102,10 @@ export type Presentation = {
   excludedDayCategories?: PdfDayCategory[];
   language: "en" | "it";
   mode: "COMPACT" | "COMPLETE";
-  layout: "WEEK" | "MONTH" | "PERSON";
+  layout: "WEEK" | "MONTH" | "GRID" | "PERSON";
+  compactHeader?: boolean;
+  monthPerPage?: boolean;
+  showLegendHours?: boolean;
   paper: "A4" | "A3";
   orientation: "AUTO" | "PORTRAIT" | "LANDSCAPE";
   business: string;
@@ -206,14 +209,12 @@ export function cellText(c: CalendarCell, t: Translate, complete = false) {
     (c.shiftLabel ?? "") +
     (complete
       ? "\n" +
-        c.intervals
-          .map(
-            (i) =>
-              `${i.start}-${i.end}${i.endDayOffset ? " " + t("(+1 day)") : ""}`,
-          )
-          .join("\n")
+        c.intervals.map((interval) => intervalHours(interval, t)).join("\n")
       : "")
   );
+}
+export function intervalHours(interval: Interval, t: Translate) {
+  return `${interval.start}-${interval.end}${interval.endDayOffset ? " " + t("(+1 day)") : ""}`;
 }
 export function archiveStatus(
   a: Pick<CalendarView, "state" | "completedThrough" | "futurePublished">,

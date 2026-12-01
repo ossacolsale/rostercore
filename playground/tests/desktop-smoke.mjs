@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 
-const executablePath = path.resolve(process.argv[2]);
+const executablePath = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
+const sourceApp = fileURLToPath(new URL("..", import.meta.url));
 const folder = await mkdtemp(path.join(tmpdir(), "rostercore-desktop-"));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   key !== "ELECTRON_RUN_AS_NODE" && !key.startsWith("ROSTERCORE_")));
@@ -13,7 +15,10 @@ try {
   instance = await electron.launch({
     executablePath,
     cwd: folder,
-    args: process.env.ROSTERCORE_TEST_NO_SANDBOX ? ["--no-sandbox"] : [],
+    args: [
+      ...(process.env.ROSTERCORE_TEST_NO_SANDBOX ? ["--no-sandbox"] : []),
+      ...(executablePath ? [] : [sourceApp]),
+    ],
     env: { ...env, ROSTERCORE_DATA_DIR: folder, PORT: "0" },
     timeout: 25000,
   });
@@ -31,13 +36,15 @@ try {
   await window.getByRole("button", { name: "Review import" }).click();
   const review = window.getByRole("dialog", { name: "Review configuration changes" });
   await review.getByRole("button", { name: "Import and save" }).click();
-  await window.getByRole("button", { name: "Generate schedule" }).click();
+  await window.getByRole("button", { name: "Calculate shifts" }).click();
+  await window.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Review planning period", exact: true }).click();
+  await window.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await window.locator(".roster tbody tr").first().waitFor({ timeout: 35000 });
   const persisted = await window.request.get(new URL("/api/workspace", window.url()).href).then((r) => r.json());
   assert.equal(persisted.scenario.id, candidate.id);
   assert.ok(persisted.activeArchiveId);
   assert.match(await readFile(path.join(folder, "workspace.sqlite"), { encoding: "latin1" }), /^SQLite format 3/);
-  console.log(`Desktop smoke passed: ${executablePath}`);
+  console.log(`Desktop smoke passed: ${executablePath ?? sourceApp}`);
 } finally {
   await instance?.close();
   await rm(folder, { recursive: true, force: true });

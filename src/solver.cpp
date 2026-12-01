@@ -12,6 +12,17 @@ namespace rostercore {
 namespace {
 using namespace operations_research;
 using namespace operations_research::sat;
+
+void enableParallelSearch(CpModelProto &model, int workers) {
+  if (workers <= 1)
+    return;
+  // CP-SAT forces one worker when the proto has assumptions. These literals
+  // must be true in every solve, so enforce them as ordinary hard constraints.
+  for (int literal : model.assumptions())
+    model.add_constraints()->mutable_bool_and()->add_literals(literal);
+  model.clear_assumptions();
+}
+
 struct Compiler {
   const Scenario &s;
   CpModelBuilder model;
@@ -346,6 +357,38 @@ struct Compiler {
                      [&](const Stage &a, const Stage &b) {
                        return priority(a) < priority(b);
                      });
+    auto rotation = s.source.value("rotationRules", Json::array());
+    std::sort(rotation.begin(), rotation.end(), [](const Json &a, const Json &b) {
+      return std::tie(a["priority"], a["id"]) < std::tie(b["priority"], b["id"]);
+    });
+    size_t rotationLimit = rotationOccurrenceLimit;
+    for (const auto &rule : rotation) {
+      std::map<RotationKey, LinearExpr> counts;
+      for (int d : s.days)
+        for (const auto &profile : s.weekOptions(d).value("profileIds", Json::array())) {
+          auto occurrences = rotationOccurrences(s, rule, d, profile, rotationLimit);
+          rotationLimit -= occurrences.size();
+          for (const auto &occurrence : occurrences) {
+            std::vector<BoolVar> required{week(d, profile)};
+            for (const auto &member : occurrence.conditions) {
+              LinearExpr assigned;
+              for (int shift : member.shifts)
+                assigned += x.at({member.employee, d, shift});
+              required.push_back(atom(assigned, "GE", 1));
+            }
+            counts[occurrence.members] += conjunction(required);
+          }
+        }
+      auto history = rotationHistory(s, rule);
+      LinearExpr repetitions;
+      for (const auto &[key, count] : counts) {
+        repetitions += count;
+        if (!history.contains(key))
+          repetitions -= atom(count, "GE", 1);
+      }
+      stages.push_back({"rotation:" + rule["id"].get<std::string>(),
+                        "COMBINATION_REPETITIONS", repetitions, 1});
+    }
     if (stable &&
         s.source["replanning"]["stabilityPriority"] == "AFTER_FAIRNESS")
       stages.push_back(stability());
@@ -480,10 +523,25 @@ Json verify(const Json &scenario, const Json &result) {
     if (result.contains("fairness") && result["fairness"] != f.report)
       violation("FAIRNESS_MISMATCH",
                 "Reported quotas/debts do not match independent replay");
+    auto rotations = rotationReport(s, result["assignments"]);
+    if (!rotations.empty()) out["rotations"] = rotations;
+    if (result.contains("rotations") && result["rotations"] != rotations)
+      violation("ROTATION_MISMATCH", "Combination counts differ from independent replay");
+    for (const auto &phase : result.value("phases", Json::array()))
+      if (phase["metric"] == "COMBINATION_REPETITIONS" && phase.contains("valueScaled")) {
+        bool matched = false;
+        for (const auto &rotation : rotations)
+          matched |= phase["policyId"] == "rotation:" + rotation["ruleId"].get<std::string>() &&
+                     phase["valueScaled"] == rotation["repetitions"];
+        if (!matched)
+          violation("ROTATION_MISMATCH", "Rotation objective value differs from independent replay");
+      }
   }
   return out;
 }
-static Json solveSeeded(const Json &j, const Json &hint) {
+static Json solveSeeded(const Json &j, const Json &hint,
+                        const Json &fixed = Json(), const Json &fixedWeeks = Json(),
+                        int firstEditable = 0, int lastEditable = 0, bool repair = true) {
   auto start = std::chrono::steady_clock::now();
   validate(j);
   Scenario s(j);
@@ -555,6 +613,44 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     }
   Compiler c(s);
   c.assignments();
+  if (!fixed.is_null()) {
+    std::map<std::pair<int, int>, int> pinned;
+    for (const auto &row : fixed) {
+      if (!c.employees.contains(row["employeeId"]) ||
+          (!row["shiftId"].is_null() && !c.shifts.contains(row["shiftId"])))
+        throw Error("REFERENCE", "/changes", "Unknown person or shift in the fixed assignments.");
+      int e = c.employees.at(row["employeeId"]), d = day(row["date"]);
+      int t = row["shiftId"].is_null() ? -1 : c.shifts.at(row["shiftId"]);
+      pinned[{e, d}] = t;
+      if (t >= 0 && !c.x.contains({e, d, t}))
+        throw Error("ASSIGNMENT_UNAVAILABLE", "/changes",
+                    s.employees[e].label + " " + date(d) +
+                        " has no admissible assignment for " + s.shifts[t].id);
+      if (t >= 0 && row.contains("intervals")) {
+        for (const auto &profile : s.weekOptions(d).value("profileIds", Json::array())) {
+          auto concrete = s.intervals(e, d, t, profile);
+          if (concrete.is_null() || concrete["intervals"] != row["intervals"])
+            c.model.AddEquality(c.week(d, profile), 0);
+        }
+      }
+    }
+    for (const auto &[key, variable] : c.x) {
+      auto [e, d, t] = key;
+      auto record = pinned.find({e, d});
+      if (record != pinned.end())
+        c.model.AddEquality(variable, record->second == t ? 1 : 0);
+      else if (!repair || d < firstEditable || d > lastEditable)
+        c.model.AddEquality(variable, 0);
+    }
+    for (const auto &week : fixedWeeks) {
+      int d = day(week["week"]);
+      std::string profile = week["profileId"];
+      if (!c.weekly.contains({d, profile}))
+        throw Error("ASSIGNMENT_WEEK_CHANGED", "/changes",
+                    "The saved profile is no longer available for " + date(d));
+      c.model.AddEquality(c.week(d, profile), 1);
+    }
+  }
   if (!hint.is_null()) {
     std::set<std::tuple<std::string, int, std::string>> chosen;
     for (auto &a : hint["assignments"])
@@ -592,9 +688,9 @@ static Json solveSeeded(const Json &j, const Json &hint) {
   }
   // Prove operational preferences before building potentially large fairness
   // auxiliaries.
-  auto stages = c.preferredStages();
+  auto stages = repair ? c.preferredStages() : std::vector<Compiler::Stage>{};
   bool deferredObjectives = !stages.empty();
-  if (stages.empty())
+  if (repair && stages.empty())
     stages = c.objectives(false);
   if (stages.empty())
     stages.push_back(
@@ -602,6 +698,7 @@ static Json solveSeeded(const Json &j, const Json &hint) {
   operations_research::sat::CpSolverResponse incumbent;
   bool hasSolution = false, allOptimal = true;
   double budget = j["search"]["maxTimeSeconds"];
+  const int workers = j["search"]["workers"];
   for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
     auto stage = stages[stageIndex];
     double remaining = budget - elapsed();
@@ -617,10 +714,11 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     operations_research::sat::SatParameters parameters;
     parameters.set_max_time_in_seconds(remaining);
     parameters.set_random_seed(j["search"]["seed"]);
-    parameters.set_num_search_workers(j["search"]["workers"]);
+    parameters.set_num_workers(workers);
     parameters.set_log_search_progress(false);
-    auto r = operations_research::sat::SolveWithParameters(c.model.Build(),
-                                                           parameters);
+    auto model = c.model.Build();
+    enableParallelSearch(model, workers);
+    auto r = operations_research::sat::SolveWithParameters(model, parameters);
     auto status = operations_research::sat::CpSolverStatus_Name(r.status());
     Json phase = {{"policyId", stage.policyId},
                   {"metric", stage.metric},
@@ -642,9 +740,14 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     if (r.status() == operations_research::sat::CpSolverStatus::INFEASIBLE) {
       out["status"] = "INFEASIBLE";
       Json core = Json::array();
-      for (auto index : r.sufficient_assumptions_for_infeasibility())
-        if (c.assumptionLabels.contains(index))
-          core.push_back(c.assumptionLabels.at(index));
+      if (workers > 1) {
+        for (const auto &[index, label] : c.assumptionLabels)
+          core.push_back(label);
+      } else {
+        for (auto index : r.sufficient_assumptions_for_infeasibility())
+          if (c.assumptionLabels.contains(index))
+            core.push_back(c.assumptionLabels.at(index));
+      }
       out["diagnostics"].push_back(
           {{"code", "HARD_CONFLICT"},
            {"path", "/constraints"},
@@ -684,7 +787,7 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     }
   }
   if (hasSolution) {
-    out["status"] = allOptimal ? "OPTIMAL" : "FEASIBLE";
+    out["status"] = allOptimal && repair ? "OPTIMAL" : "FEASIBLE";
     out["weekAssignments"] = Json::array();
     for (int w : s.weeks()) {
       auto options = s.weekOptions(w);
@@ -736,6 +839,8 @@ static Json solveSeeded(const Json &j, const Json &hint) {
     out["coverage"] = scheduleCoverage(s, out["assignments"], choices);
     out["fairness"] = fairness(s, out["assignments"]).report;
     out["workload"] = workloadReport(s, out["assignments"]);
+    auto rotations = rotationReport(s, out["assignments"]);
+    if (!rotations.empty()) out["rotations"] = std::move(rotations);
     auto checkedResult = verify(j, out);
     if (checkedResult["status"] != "VERIFIED") {
       out["status"] = "MODEL_INVALID";
@@ -748,6 +853,11 @@ static Json solveSeeded(const Json &j, const Json &hint) {
   return out;
 }
 Json solve(const Json &j) { return solveSeeded(j, Json()); }
+Json solveWithAssignments(const Json &scenario, const Json &fixed,
+                          const Json &fixedWeeks, const std::string &from,
+                          const std::string &through, bool repair) {
+  return solveSeeded(scenario, Json(), fixed, fixedWeeks, day(from), day(through), repair);
+}
 Json improve(const Json &current, const Json &request) {
   validateSchema(request, "improvement-request");
   auto old = request["previousScenario"], previous = request["previousResult"];
@@ -794,6 +904,8 @@ Json improve(const Json &current, const Json &request) {
          newFairness = fairness(b, result["assignments"]).report;
     auto priorWork = workloadReport(a, previous["assignments"]),
          newWork = workloadReport(b, result["assignments"]);
+    auto priorRotations = rotationReport(a, previous["assignments"]),
+         newRotations = rotationReport(b, result["assignments"]);
     bool decided = false;
     for (auto &phase : result["phases"]) {
       std::string policy = phase["policyId"], metric = phase["metric"];
@@ -809,6 +921,13 @@ Json improve(const Json &current, const Json &request) {
             found = true;
           }
         }
+      } else if (metric == "COMBINATION_REPETITIONS") {
+        for (size_t i = 0; i < priorRotations.size(); ++i)
+          if ("rotation:" + priorRotations[i]["ruleId"].get<std::string>() == policy) {
+            before = Rational(priorRotations[i]["repetitions"]);
+            after = Rational(newRotations[i]["repetitions"]);
+            found = true;
+          }
       } else {
         for (size_t i = 0; i < priorFairness.size(); ++i)
           if (priorFairness[i]["policyId"] == policy &&
@@ -917,9 +1036,11 @@ Json verifyQuality(const Json &j, const Json &result, double budget) {
     }
     constraint->add_domain(std::numeric_limits<int64_t>::min());
     constraint->add_domain(value - 1 - stage.value.constant());
+    const int workers = j["search"]["workers"];
+    enableParallelSearch(probe, workers);
     operations_research::sat::SatParameters parameters;
     parameters.set_max_time_in_seconds(remaining);
-    parameters.set_num_search_workers(j["search"]["workers"]);
+    parameters.set_num_workers(workers);
     parameters.set_random_seed(j["search"]["seed"]);
     auto response =
         operations_research::sat::SolveWithParameters(probe, parameters);

@@ -10,6 +10,7 @@ files:
   - dist/**
   - server.mjs
   - workspace-*.mjs
+  - search-resources.mjs
   - '!node_modules{,/**}'
 extraResources:
   - from: ../build/desktop-runtime
@@ -17,7 +18,9 @@ extraResources:
     filter: ['bin/**', 'lib/**', '!lib/**/*.a', '!lib/**/*.lib', 'share/**']
   - from: ..
     to: native
-    filter: ['schemas/**', 'data/**', 'examples/pharmacy.json', 'AI_EXAMPLES/**', 'AI_CAPABILITIES.json', 'AI_*_GUIDE.md']
+    filter: ['schemas/**', 'data/**', 'examples/pharmacy.json', 'examples/operator-profile.json', 'AI_EXAMPLES/**', 'AI_CAPABILITIES.json', 'AI_*_GUIDE.md']
+  - from: operator-capabilities.json
+    to: native/operator-capabilities.json
 win:
   executableName: RosterCore
   target: [portable, nsis]

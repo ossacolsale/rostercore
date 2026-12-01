@@ -1,4 +1,5 @@
 import { WorkCompletion, calendarToday } from "./work-completion";
+import { AssignmentEditor, type AssignmentTask } from "./assignment-editor";
 import { useEffect, useState } from "react";
 import type { Scenario, Result } from "./model";
 import type { ScheduleArchive } from "./archives";
@@ -21,6 +22,7 @@ import { Icon } from "./icons";
 import { Modal } from "./review-dialog";
 import { coreAction } from "./api";
 import type { Run } from "./api";
+import { GuidePanel, type OperatorAction } from "./operator-profile";
 export function operationalState({
   r,
   archive,
@@ -66,6 +68,11 @@ export function CalendarWorkspace({
   publish,
   validated = false,
   onConfigure,
+  onPlan,
+  operator,
+  workspaceId,
+  searchMode,
+  workspaceRevision,
 }: {
   s: Scenario;
   r?: Result;
@@ -79,9 +86,15 @@ export function CalendarWorkspace({
   publish: () => void;
   validated?: boolean;
   onConfigure?: () => void;
+  onPlan: () => void;
+  operator?: OperatorAction;
+  workspaceId?: string;
+  searchMode?: import("./operator-profile").SearchMode | null;
+  workspaceRevision: number;
 }) {
   const { t, locale, diagnostic } = useI18n();
   const [exporting, setExporting] = useState(false),
+    [editing, setEditing] = useState<AssignmentTask>(),
     [completing, setCompleting] = useState(false),
     [changing, setChanging] = useState(false),
     [changeAction, setChangeAction] = useState("ABSENCE"),
@@ -93,6 +106,7 @@ export function CalendarWorkspace({
     [detail, setDetail] = useState(false),
     [focus, setFocus] = useState(archive?.period.start ?? s.calendar.start),
     [mode, setMode] = useState("week");
+  const simple = Boolean(operator && !operator.showOptions);
   const [filters, setFilters] = useState<ViewOptions | undefined>(() =>
       archive ? defaultViewOptions(archive) : undefined,
     ),
@@ -108,7 +122,7 @@ export function CalendarWorkspace({
       const saved = JSON.parse(
         localStorage.getItem("rostercore.calendar-view.v1") ?? "null",
       );
-      if (saved?.scenarioId === archive.scenarioId) {
+      if (!operator && saved?.scenarioId === archive.scenarioId) {
         selectedMode = saved.mode;
         at =
           saved.focus >= archive.period.start &&
@@ -152,10 +166,10 @@ export function CalendarWorkspace({
         }
       }
     } catch {}
-    setMode(selectedMode);
+    setMode(operator?.defaults?.view ?? selectedMode);
     setFocus(at);
     setFilters(options);
-  }, [archive?.id]);
+  }, [archive?.id, operator]);
   useEffect(() => {
     if (!archive || !filters) return;
     let active = true;
@@ -291,8 +305,14 @@ export function CalendarWorkspace({
     return next < period.start ? period.start : next > period.end ? period.end : next;
   };
   const displayed = view?.period;
+  const today = calendarToday(currentScenario.calendar.timezone);
+  const actualChanges = cell && sameScenario ? currentScenario.history.actualRevisions?.filter((entry) =>
+    entry.changes.some((change) => change.employeeId === cell.employeeId && change.date === cell.date)) : undefined;
+  const recorded = cell && sameScenario && currentScenario.history.through && cell.date <= currentScenario.history.through
+    ? currentScenario.history.assignments.find((row) => row.employeeId === cell.employeeId && row.date === cell.date)
+    : undefined;
   return (
-    <section className="calendar-workspace">
+    <section className={`calendar-workspace${simple ? " simple-operator-calendar" : ""}`}>
       <div className="page-heading calendar-heading">
         <div>
           <h1>{t("Assignment calendar")}</h1>
@@ -300,9 +320,9 @@ export function CalendarWorkspace({
             <span className={`operational-status status-tag ${archive?.state.toLowerCase() ?? ""}`} role="status">{t(state)}</span>
           </div>
         </div>
-        <div className="calendar-actions">
-          <button className="primary" disabled={busy} onClick={() => run("solve")}>
-            <Icon name="calendar" />{t(busy ? "Working…" : "Generate schedule")}
+        {!simple && <div className="calendar-actions">
+          <button className="primary" disabled={busy} onClick={onPlan}>
+            <Icon name="calendar" />{t(busy ? "Working…" : "Calculate shifts")}
           </button>
           {archive && <>
             <button disabled={!sameScenario || busy} onClick={() => {
@@ -310,8 +330,9 @@ export function CalendarWorkspace({
             }}><Icon name="edit" />{t("Modify planning")}</button>
             <button onClick={() => setExporting(true)}><Icon name="download" />{t("Export calendar")}</button>
           </>}
-        </div>
+        </div>}
       </div>
+      <GuidePanel guide={operator?.guide} />
       {stale && (
         <p className="notice">
           {t(
@@ -355,14 +376,14 @@ export function CalendarWorkspace({
         <div className="empty-mark"><Icon name="calendar" /></div>
         <h2>{t("No schedule for this period yet")}</h2>
         <p>{t("Generate a draft to review the shifts before publishing.")}</p>
-        <div className="row">
+        {!simple && <div className="row">
           {onConfigure && <button onClick={onConfigure}>{t("Configure the team")}</button>}
           <button className="quiet" onClick={() => setAi(true)}><Icon name="spark" />{t("Ask AI for help")}</button>
-        </div>
+        </div>}
       </div>}
       {archive && filters && (
         <>
-          <div className="calendar-secondary-bar">
+          {!simple && <div className="calendar-secondary-bar">
             <div className="row">
               {archive.state === "DRAFT" && sameScenario && <button disabled={busy || stale} onClick={publish}>
                 <Icon name="check" />{t("Publish calendar")}
@@ -371,17 +392,14 @@ export function CalendarWorkspace({
             <details className="calendar-secondary menu">
               <summary>{t("More calendar actions")}</summary>
               <div className="menu-items">
-                {sameScenario && archive.state !== "SUPERSEDED" && archive.period.start <= calendarToday(s.calendar.timezone) &&
+                {sameScenario && archive.state !== "SUPERSEDED" && archive.period.start < today &&
                   <button onClick={() => setCompleting(true)}>{t("Record work performed")}</button>}
-                <button onClick={() => {
-                  setCell(undefined); setChangeAction("REGENERATE"); setChanging(true);
-                }} disabled={!sameScenario}>{t("Regenerate future dates")}</button>
                 <button onClick={() => setDetail(true)}>{t("Diagnostics and verification")}</button>
                 <button onClick={() => setAi(true)}><Icon name="spark" />{t("Ask AI for help")}</button>
               </div>
             </details>
-          </div>
-          <div className="calendar-board">
+          </div>}
+          <div className="calendar-board" data-guide="calendar.view">
           <div className="calendar-view-controls">
             <Select
               label={t("Calendar view")}
@@ -412,7 +430,7 @@ export function CalendarWorkspace({
               />
               {t("Show actual hours")}
             </label>
-            <button className="quiet"
+            {!simple && <button className="quiet"
               onClick={() =>
                 update((o) => {
                   o.shiftSelection.hideNormal = !o.shiftSelection.hideNormal;
@@ -425,7 +443,7 @@ export function CalendarWorkspace({
                   ? "Show normal work"
                   : "Hide normal work",
               )}
-            </button>
+            </button>}
           </div>
           <details className="calendar-filters">
             <summary>{t("Filter people and shifts")}</summary>
@@ -743,7 +761,7 @@ export function CalendarWorkspace({
           </div>
         </>
       )}
-      {cell && (
+      {cell && !editing && !changing && (
         <Modal
           title={
             (s.employees.find((e) => e.id === cell.employeeId)?.label ?? "") +
@@ -753,6 +771,15 @@ export function CalendarWorkspace({
           onClose={() => setCell(undefined)}
         >
           <p>{cellText(cell, t, true)}</p>
+          {sameScenario && currentScenario.history.through && cell.date <= currentScenario.history.through &&
+            <p><strong>{t("Actual work")}</strong> · {recorded ?
+              `${labels(recorded.shiftId)} ${recorded.intervals?.map((interval) => `${interval.start}-${interval.end}`).join(", ") ?? ""}` :
+              t("No work recorded")}</p>}
+          {actualChanges?.length ? <details>
+            <summary>{t("Actual work corrections")}</summary>
+            {actualChanges.map((entry) => <p key={entry.id}>{entry.at.slice(0, 10)} · {entry.reason || t("Recorded change")}
+              {entry.diagnostics.length > 0 && ` · ${t("Planning discrepancies")}`}</p>)}
+          </details> : null}
           {r?.coverage
             ?.filter((row) =>
               row.people.some(
@@ -779,8 +806,17 @@ export function CalendarWorkspace({
               </p>
             ))}
           <div className="row">
+            {sameScenario && archive && cell.date >= today && cell.date >= currentScenario.calendar.start &&
+              archive.state !== "SUPERSEDED" && <>
+                {cell.shiftId && <button className="primary" onClick={() => setEditing("swap")}>{t("Swap shifts")}</button>}
+                <button onClick={() => setEditing("replace")}>{t("Change a shift")}</button>
+              </>}
+            {sameScenario && archive && cell.date < today &&
+              (cell.date >= currentScenario.calendar.start || (archive.completedThrough && cell.date <= archive.completedThrough)) &&
+              <button className="primary" onClick={() => setEditing("actual")}>{t(
+                archive.completedThrough && cell.date <= archive.completedThrough ? "Correct recorded work" : "Record changes in actual work")}</button>}
             <button
-              disabled={!sameScenario}
+              disabled={!sameScenario || cell.date < today}
               onClick={() => {
                 setChangeAction("ABSENCE");
                 setChanging(true);
@@ -794,15 +830,20 @@ export function CalendarWorkspace({
           </div>
         </Modal>
       )}
+      {editing && archive && <AssignmentEditor task={editing} initial={cell} archive={archive} scenario={currentScenario}
+        run={run} workspaceRevision={workspaceRevision} onClose={() => setEditing(undefined)}
+        onSaved={() => setCell(undefined)} />}
       {completing && archive && (
         <WorkCompletion
           archive={archive}
           run={run}
           onClose={() => setCompleting(false)}
+          onVariation={() => { setCompleting(false); setCell(undefined); setEditing("actual"); }}
         />
       )}
       {changing && (
         <CalendarChanges
+          preference={searchMode}
           s={currentScenario}
           archive={archive}
           archives={archives}
@@ -830,6 +871,7 @@ export function CalendarWorkspace({
             run={run}
             busy={busy}
             archives={archives}
+            workspaceId={workspaceId}
             scope={{
               start: cell?.date ?? view?.period.start ?? s.calendar.start,
               end: cell?.date ?? view?.period.end ?? s.calendar.end,
@@ -851,6 +893,16 @@ export function CalendarWorkspace({
               {t("Independently check substitute minimum")}
             </button>
           </div>}
+          {r?.rotations?.map((rotation) => <details className="form-group" key={rotation.ruleId}>
+            <summary>{t("{rule}: {distinct} distinct combinations and {repetitions} repetitions", {
+              rule: s.rotationRules?.find((rule) => rule.id === rotation.ruleId)?.label || rotation.ruleId,
+              distinct: rotation.distinct, repetitions: rotation.repetitions,
+            })}</summary>
+            <ul>{rotation.combinations.map((combination) => <li key={combination.members.join("|")}>
+              {combination.members.map((id) => s.employees.find((person) => person.id === id)?.label ?? id).join(" · ")}
+              {" — "}{t("{planned} planned, {completed} previously completed", { planned: combination.planned, completed: combination.completed })}
+            </li>)}</ul>
+          </details>)}
           <pre>
             {JSON.stringify(
               {

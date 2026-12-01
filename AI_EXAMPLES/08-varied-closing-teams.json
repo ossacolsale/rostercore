@@ -1,0 +1,35 @@
+{
+  "format": "rostercore.scenario-change-set",
+  "schemaVersion": 1,
+  "id": "08-varied-closing-teams",
+  "scenarioId": "ai-five-person-business",
+  "expectedRevision": 1,
+  "allowHardRuleChanges": true,
+  "description": "Vary the combination of the person closing and regular workers in the same day.",
+  "referenceDate": "2026-11-09",
+  "operations": [
+    {
+      "op": "CREATE_ROTATION_RULE",
+      "value": {
+        "id": "varied-closing-teams",
+        "event": "DAY",
+        "priority": 10,
+        "startOn": "2026-11-09",
+        "positions": [
+          {
+            "selector": {},
+            "shiftIds": [
+              "closing"
+            ]
+          },
+          {
+            "selector": {},
+            "shiftIds": [
+              "regular"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

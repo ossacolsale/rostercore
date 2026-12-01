@@ -3,6 +3,7 @@ import type { ScheduleArchive } from "./archives";
 import type { Run } from "./api";
 import { useI18n } from "./i18n";
 import { Modal } from "./review-dialog";
+import { GuidePanel, type OperatorAction } from "./operator-profile";
 export function calendarToday(zone = "UTC") {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -15,18 +16,27 @@ export function calendarToday(zone = "UTC") {
     return new Date().toISOString().slice(0, 10);
   }
 }
+export function shiftDate(value: string, days: number) {
+  const date = new Date(value + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 export function WorkCompletion({
   archive,
   run,
   onClose,
+  operator,
+  onVariation,
 }: {
   archive: ScheduleArchive;
   run: Run;
   onClose: () => void;
+  operator?: OperatorAction;
+  onVariation?: () => void;
 }) {
   const { t } = useI18n();
-  const today = calendarToday(archive.scenario.calendar.timezone),
-    last = today < archive.period.end ? today : archive.period.end;
+  const yesterday = shiftDate(calendarToday(archive.scenario.calendar.timezone), -1),
+    last = yesterday < archive.period.end ? yesterday : archive.period.end;
   const [through, setThrough] = useState(last),
     [confirmed, setConfirmed] = useState(false);
   const [working, setWorking] = useState(false);
@@ -54,12 +64,13 @@ export function WorkCompletion({
           {t("Review completed work")}
         </button>
     </>}>
+      <GuidePanel guide={operator?.guide} />
       <p>
         {t(
           "Only confirm work that actually happened. Future planned work belongs in publication, not completed history.",
         )}
       </p>
-      <label className="field">
+      <label className="field" data-guide="completion.date">
         <span>{t("Actually worked through")}</span>
         <input
           type="date"
@@ -80,6 +91,7 @@ export function WorkCompletion({
         />
         {t("I confirm these shifts were actually worked")}
       </label>
+      {onVariation && <button type="button" className="quiet" onClick={onVariation}>{t("No, record what changed")}</button>}
     </Modal>
   );
 }

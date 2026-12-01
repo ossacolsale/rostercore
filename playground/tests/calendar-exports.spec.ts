@@ -9,8 +9,10 @@ const workspace = (page: Page) => page.locator(".calendar-workspace");
 const archive = async (page: Page) => (await state(page.request)).archives.at(-1);
 async function generate(page: Page) {
   await workspace(page)
-    .getByRole("button", { name: "Generate schedule", exact: true })
+    .getByRole("button", { name: "Calculate shifts", exact: true })
     .click();
+  await page.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Review planning period", exact: true }).click();
+  await page.getByRole("dialog", { name: "Calculate shifts" }).getByRole("button", { name: "Calculate", exact: true }).click();
   await expect(workspace(page).locator(".roster tbody tr")).toHaveCount(5, {
     timeout: 35000,
   });

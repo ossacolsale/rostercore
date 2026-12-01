@@ -399,6 +399,13 @@ static int minutes(const Json &j) {
 std::vector<std::pair<int64_t, int64_t>> spans(const Scenario &s, int e, int d,
                                                int t, const std::string &p) {
   auto resolved = s.intervals(e, d, t, p);
+  if (d < s.days.front())
+    for (const auto &row : s.source["history"]["assignments"])
+      if (row["employeeId"] == s.employees[e].id && row["date"] == date(d) &&
+          row["shiftId"] == s.shifts[t].id && row.contains("intervals")) {
+        resolved = {{"intervals", row["intervals"]}};
+        break;
+      }
   std::vector<std::pair<int64_t, int64_t>> result;
   if (resolved.is_null())
     return result;

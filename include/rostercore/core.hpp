@@ -8,7 +8,7 @@
 #include <vector>
 namespace rostercore {
 using Json = nlohmann::json;
-inline constexpr auto version = "0.7.0";
+inline constexpr auto version = "0.8.0";
 struct Error : std::runtime_error {
   std::string code, path;
   Error(std::string c, std::string p, std::string m)
@@ -78,6 +78,9 @@ Json failure(const Error &);
 void validateSchema(const Json &, const std::string &);
 void validate(const Json &);
 Json solve(const Json &);
+Json solveWithAssignments(const Json &, const Json &fixed, const Json &fixedWeeks,
+                          const std::string &from, const std::string &through,
+                          bool repair);
 Json improve(const Json &, const Json &);
 Json migrate(const Json &);
 Json inspect(const Json &, const std::string &);
@@ -119,6 +122,23 @@ struct SpacingPair {
 std::vector<SpacingPair> spacingPairs(const Scenario &, const Json &);
 Json knownAssignments(const Scenario &);
 Json workloadReport(const Scenario &, const Json &);
+using RotationKey = std::vector<std::string>;
+struct RotationMember {
+  int employee;
+  std::vector<int> shifts;
+};
+struct RotationOccurrence {
+  RotationKey members;
+  std::vector<RotationMember> conditions;
+};
+inline constexpr size_t rotationOccurrenceLimit = 50000;
+void validateRotations(const Scenario &);
+std::vector<RotationOccurrence>
+rotationOccurrences(const Scenario &, const Json &, int, const std::string &,
+                    size_t limit, const std::map<int, int> *actual = nullptr);
+std::map<RotationKey, int> rotationHistory(const Scenario &, const Json &);
+Json rotationReport(const Scenario &, const Json &);
+Json rotationSnapshots(const Scenario &, const Json &, int through);
 Json fallbackAccounting(const Scenario &, const Json &);
 void resolveResultWeeks(Scenario &, const Json &);
 Json verifyEvolution(const Scenario &, const Json &);

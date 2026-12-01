@@ -153,6 +153,14 @@ bool Scenario::excluded(int d) const {
   for (auto &w : c["excludedIsoWeeks"])
     if (w == isoWeek(d))
       return true;
+  if (d >= days.front() && c.contains("excludedWeekProfileIds") &&
+      !c["excludedWeekProfileIds"].empty()) {
+    const auto &excluded = c["excludedWeekProfileIds"];
+    const auto profiles = weekOptions(d)["profileIds"];
+    return std::all_of(profiles.begin(), profiles.end(), [&](const Json &p) {
+      return std::find(excluded.begin(), excluded.end(), p) != excluded.end();
+    });
+  }
   return false;
 }
 bool Scenario::absent(int e, int d) const {

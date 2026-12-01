@@ -290,6 +290,8 @@ Json consolidate(const Json &scenario, const Json &result,
   for (auto &a : f.snapshots)
     if (day(a["date"]) <= stop)
       updated["history"]["fairnessSnapshots"].push_back(a);
+  for (auto &snapshot : rotationSnapshots(s, result["assignments"], stop))
+    updated["history"]["rotationSnapshots"].push_back(snapshot);
   if (updated.contains("weekConfiguration")) {
     auto &weeks = updated["weekConfiguration"]["history"];
     for (int w : s.weeks())

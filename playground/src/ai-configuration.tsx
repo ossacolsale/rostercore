@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { type Scenario, type Result, download } from "./model";
 import type { Run } from "./api";
 import { Icon } from "./icons";
@@ -10,6 +10,9 @@ import { notifyError, notifyMessage } from "./notifications";
 import { coreAction } from "./api";
 import { summarizeChanges } from "./change-summary";
 import { workspaceRequest } from "./workspace";
+import { aiInstructions, operationalContext, personReferences, redactPackage, resolvePersonReferences, type PackagePurpose } from "./ai-package";
+import { actionLabel, GuidePanel, type OperatorAction, type OperatorProfile } from "./operator-profile";
+import { calendarToday } from "./work-completion";
 import {
   type ChangeSet, type ChangeReview, reviewChange, applyReviewedChange, proposedCalendar,
 } from "./change-review";
@@ -22,7 +25,8 @@ export type AIScope = {
   diagnostics: string[];
 };
 
-export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly = false, showHeading = true, revision }: {
+export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly = false, showHeading = true, revision,
+  profile, operator, workspaceId = "", onRegenerate }: {
   s?: Scenario;
   run: Run;
   busy: boolean;
@@ -31,8 +35,12 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
   importOnly?: boolean;
   showHeading?: boolean;
   revision?: number;
+  profile?: OperatorProfile | null;
+  operator?: OperatorAction;
+  workspaceId?: string;
+  onRegenerate?: () => void;
 }) {
-  const { t, diagnostic } = useI18n();
+  const { t, diagnostic, language } = useI18n();
   const [text, setText] = useState("");
   const [filename, setFilename] = useState("");
   const [archiveMode, setArchiveMode] = useState("REFERENCE");
@@ -40,6 +48,10 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
   const [request, setRequest] = useState("");
   const [include, setInclude] = useState(false);
   const [full, setFull] = useState(false);
+  const [purpose, setPurpose] = useState<PackagePurpose>("SCENARIO");
+  const [packetPreview, setPacketPreview] = useState<string>();
+  const [changed, setChanged] = useState(false);
+  const packetCache = useRef<{ key: string; payload: string; scenarioRevision?: number; hash?: string }>(undefined);
   const [authorize, setAuthorize] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<Result>();
@@ -63,13 +75,16 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
   const rawRecovery = !format && candidate && "rawArchiveStorage" in candidate &&
     ("rawScenarioStorage" in candidate || "scenario" in candidate);
   const calendarFile = format === "rostercore.schedule-archive";
-  const replacement = format === "rostercore.workspace-backup" ||
+  const replacement = format === "rostercore.workspace-backup" || format === "rostercore.application-backup" ||
     (calendarFile && archiveMode === "RESTORE_CONTEXT");
   const formatLabel = rawRecovery ? "Browser recovery file" :
     typeof format === "string" ? ({
       "rostercore.scenario": "Configuration file",
       "rostercore.scenario-change-set": "Configuration changes",
       "rostercore.workspace-backup": "Workspace backup",
+      "rostercore.application-backup": "Workspace backup",
+      "rostercore.operator-profile": "Operator profile",
+      "rostercore.setup": "Portable setup",
       "rostercore.schedule-archive": "Saved calendar",
       "rostercore.result": "Earlier calendar result",
     } as Record<string, string>)[format] : undefined;
@@ -90,7 +105,8 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
         if (!s || s.id !== candidate.scenarioId)
           throw new Error("Open the workspace that this change was prepared for, then import the file there.");
         const document = {
-          ...candidate, allowHardRuleChanges: authorize && candidate.allowHardRuleChanges === true,
+          ...resolvePersonReferences(candidate, await personReferences(s, workspaceId || s.id)),
+          allowHardRuleChanges: authorize && candidate.allowHardRuleChanges === true,
         } as ChangeSet;
         const review = await reviewChange(s, document, archives,
           proposal && official && selected ? { archiveId: official.id, from: selected.start } : undefined);
@@ -121,6 +137,10 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
         } catch {
           throw new Error("The browser data could not be read. Export a recovery copy to keep the original contents.");
         }
+      } else if (format === "rostercore.setup" || format === "rostercore.operator-profile" || format === "rostercore.application-backup") {
+        action = format === "rostercore.setup" ? "setup" : format === "rostercore.operator-profile" ? "operator-profile" : "application-backup";
+        document = action === "operator-profile" && s ?
+          resolvePersonReferences(candidate, await personReferences(s, workspaceId || s.id)) : candidate;
       } else if (format === "rostercore.workspace-backup") {
         action = "archives";
         document = { operation: "RESTORE", backup: candidate,
@@ -135,7 +155,7 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
         document = { operation: "CREATE", id: "schedule-" + crypto.randomUUID(), result: candidate,
           createdAt: at, source: "legacy-result-import", expectedRevision: s.revision, at };
       } else throw new Error("This format is unsupported. Choose a configuration, backup, change file or saved calendar.");
-      const result = await run(action, { document: action === "import-scenario" ? document : { ...document, dryRun: true },
+      const result = await run(action, { document: ["archives", "recover-browser"].includes(action) ? { ...document, dryRun: true } : document,
         apply: false, quiet: true });
       if (result?.status === "PREVIEW") {
         setCompleted(false);
@@ -147,32 +167,51 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
       setWorking(false);
     }
   };
-  const resources = async (copy: boolean, correction = false) => {
+  const resources = async (type: "COPY" | "DOWNLOAD" | "PREVIEW", correction = false) => {
     setWorking(true);
     try {
-      const mode = full ? "full" : s ? "update" : "create";
-      const resources = await workspaceRequest<Record<string, unknown>>("/api/ai-resources?mode=" + mode);
-      const contextResult = s && await coreAction("context", s, {}, { silent: true });
-      if (contextResult && contextResult.status !== "CONTEXT") {
-        setError(contextResult);
-        return;
+      const previous = packetCache.current;
+      const key = JSON.stringify([s?.id, s?.revision, profile, selected, language, request, purpose, full, include,
+        correction ? [text, failure, error?.diagnostics] : null]);
+      let payload = previous?.key === key ? previous.payload : undefined;
+      if (!payload) {
+        const mode = full ? "full" : purpose === "PROFILE" ? "profile" : purpose === "BOTH"
+          ? s ? "both" : "create-both" : s ? "update" : "create";
+        const resources = await workspaceRequest<Record<string, unknown>>("/api/ai-resources?mode=" + mode);
+        const useContext = s && (purpose !== "PROFILE" || include);
+        const contextResult = useContext && await coreAction("context", s, {}, { silent: true });
+        if (contextResult && contextResult.status !== "CONTEXT") {
+          setError(contextResult);
+          return;
+        }
+        const native = contextResult ? contextResult.context as Record<string, unknown> : undefined;
+        const timezone = s?.calendar.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const data = {
+          request,
+          scope: useContext ? selected : undefined,
+          context: useContext && native ? operationalContext(s, native) : undefined,
+          operatorProfile: purpose !== "SCENARIO" ? profile : undefined,
+          correction: correction ? { rejectedAnswer: text, diagnostics: error?.diagnostics ?? [], importError: failure || undefined,
+            previouslyExportedRevision: previous?.scenarioRevision, previouslyExportedHash: previous?.hash,
+            currentRevision: s?.revision, currentHash: native?.configurationHash } : undefined,
+        };
+        const shared = s && !include ? redactPackage(data, await personReferences(s, workspaceId || s.id), request) : data;
+        const packet = {
+          ...resources, format: "rostercore.ai-package", schemaVersion: 2,
+          language, purpose, exportedAt: new Date().toISOString(), referenceDate: calendarToday(timezone), timezone,
+          planningPeriod: useContext ? { start: s.calendar.start, end: s.calendar.end } : undefined,
+          privacy: include ? "FULL_SCENARIO_WITH_CONSENT" : "MINIMIZED",
+          instructions: aiInstructions(s, purpose, t, correction),
+          ...(shared as typeof data), ...(include && s ? { scenario: s } : {}),
+        };
+        payload = JSON.stringify(packet, null, 2);
+        packetCache.current = { key, payload, scenarioRevision: s?.revision, hash: native?.configurationHash as string | undefined };
       }
-      const context = contextResult?.context as { employees?: { id: string }[] } | undefined;
-      if (selected?.employeeIds.length && context?.employees)
-        context.employees = context.employees.filter((person) => selected.employeeIds.includes(person.id));
-      const packet = {
-        ...resources, format: "rostercore.ai-package", schemaVersion: 1, request,
-        instructions: s
-          ? "Return only a typed rostercore.scenario-change-set for the provided scenario ID, revision and hashes. Apply only the requested change. Preserve history, published assignments and unspecified fields."
-          : "Return only one complete rostercore.scenario JSON document. Use the scenario schema and the example for structure. Use stable IDs and start with empty actual history and published assignments.",
-        scope: selected, context,
-        ...(include && s ? { scenario: s } : {}),
-        ...(correction ? { diagnostics: error?.diagnostics ?? [], importError: failure || undefined } : {}),
-      };
-      if (copy) {
-        await navigator.clipboard.writeText(JSON.stringify(packet, null, 2));
+      if (type === "COPY") {
+        await navigator.clipboard.writeText(payload);
         notifyMessage("AI package copied");
-      } else download(`${s?.id ?? "new-configuration"}.ai-package.json`, packet);
+      } else if (type === "DOWNLOAD") download(`${s?.id ?? "new-configuration"}.ai-package.json`, payload);
+      else setPacketPreview(payload);
     } catch (e) {
       notifyError((e as Error).message);
     } finally {
@@ -181,6 +220,7 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
   };
 
   const details = pending?.result.preview as { scenario?: Scenario; archiveCount?: number; historyAssignmentsAfter?: number } | undefined;
+  const profileChange = (pending?.result.preview as { operatorProfile?: OperatorProfile | null } | undefined)?.operatorProfile;
   const after = details?.scenario;
   const changes = pending?.review && s ? summarizeChanges(pending.document, s, t) : [];
   const groups = pending?.action === "import-scenario" && after ? ([
@@ -207,23 +247,44 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
   return (
     <section className={importOnly ? "form-surface document-import" : "panel ai-configuration"}>
       {showHeading && <h2>{t(importOnly ? "Import a file" : "Create or update configuration with AI")}</h2>}
+      <GuidePanel guide={operator?.guide} />
       {!importOnly && <>
         <p>{t("Prepare a package for your AI assistant, then review the reply here.")}</p>
-        <label className="field">
+        {!operator && <Select label={t("Configure with AI")} value={purpose} options={[
+          { id: "SCENARIO", label: t("Planning rules") }, { id: "PROFILE", label: t("Operator profile") },
+          { id: "BOTH", label: t("Planning rules and operator profile") },
+        ]} onChange={(value) => { setPurpose(value as PackagePurpose); setPacketPreview(undefined); }} />}
+        <label className="field" data-guide="ai.request">
           <span>{t(s ? "What would you like to change?" : "What do you need to plan?")}</span>
-          <textarea rows={3} value={request} onChange={(e) => setRequest(e.target.value)} />
+          <textarea rows={3} required value={request} onChange={(e) => { setRequest(e.target.value); setPacketPreview(undefined); }} />
         </label>
-        <div className="row">
-          <button className="primary" disabled={busy || working || !request.trim()} onClick={() => resources(true)}>{t("Copy AI package")}</button>
-          <button disabled={busy || working || !request.trim()} onClick={() => resources(false)}>{t("Download AI package")}</button>
+        <p className="hint">{t(include ? "The package includes the full scenario and personal data." :
+          "The package includes your request and the relevant settings. Known people are shown under stable aliases.")}</p>
+        <div className="row" data-guide="ai.export">
+          <button className="primary" disabled={busy || working || !request.trim()} onClick={() => resources("COPY")}>{t("Copy AI package")}</button>
+          <button disabled={busy || working || !request.trim()} onClick={() => resources("DOWNLOAD")}>{t("Download AI package")}</button>
+          <button className="quiet" disabled={busy || working || !request.trim()} onClick={() => resources("PREVIEW")}>{t("Review data to share")}</button>
         </div>
-        <details>
+        {packetPreview && <ReviewDialog title={t("Review data to share")} onCancel={() => setPacketPreview(undefined)}
+          onConfirm={() => { setPacketPreview(undefined); }} confirmLabel={t("Done")}>
+          <pre>{packetPreview}</pre>
+        </ReviewDialog>}
+        {(!operator || operator.showOptions) && <details>
           <summary>{t("AI package options")}</summary>
           <label><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />{t("Include all guides, schemas and examples")}</label>
           {s && <label><input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />{t("Include the full current scenario and personal data")}</label>}
-        </details>
+          {!operator && <button onClick={async () => {
+            try {
+              const { references } = await workspaceRequest<{ references: Record<string, string> }>("/api/ai-resources?mode=references");
+              await navigator.clipboard.writeText(JSON.stringify(references, null, 2));
+              notifyMessage("Repository references copied");
+            } catch (error) {
+              notifyError((error as Error).message);
+            }
+          }}>{t("Copy repository links and version")}</button>}
+        </details>}
       </>}
-      <div className={importOnly ? "import-fields" : "form-group import-fields"}>
+      <div className={importOnly ? "import-fields" : "form-group import-fields"} data-guide="ai.reply">
         {!importOnly && <h3>{t("Review the AI reply")}</h3>}
         <label className="field file-field">
           <span>{t(importOnly ? "Choose a RosterCore file" : "Choose a configuration file")}</span>
@@ -265,6 +326,7 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
           {t(importOnly ? "Review import" : "Validate and preview configuration")}
         </button>
       </div>
+      {changed && onRegenerate && <button onClick={onRegenerate}>{t("Calculate shifts")}</button>}
       {(error || failure) && <div role="alert" className="notice">
         <p>{failure ? t(failure) : t("The file could not be imported. Check the details before trying again.")}</p>
         <details>
@@ -275,7 +337,10 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
             {diagnostic(entry)}{diagnostic(entry) !== entry.message && <><br />{entry.message}</>}
           </p>)}
         </details>
-        {!importOnly && <button disabled={working} onClick={() => resources(true, true)}>{t("Copy diagnostics and AI context")}</button>}
+        {!importOnly && <div className="row">
+          <button disabled={working} onClick={() => resources("PREVIEW", true)}>{t("Review data to share")}</button>
+          <button disabled={working} onClick={() => resources("COPY", true)}>{t("Copy diagnostics and AI context")}</button>
+        </div>}
         {official && error?.diagnostics.some((entry) => ["PROTECTED_ASSIGNMENT", "CLOSURE_PROTECTED_CONFLICT"].includes(entry.code)) &&
           <button disabled={working} onClick={() => preview(true)}>{t("Preview as a revision proposal")}</button>}
       </div>}
@@ -286,12 +351,13 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
           (pending.document.mode === "COMPLETE" && !completed)}
         onConfirm={async () => {
           const result = pending.review && s
-            ? await applyReviewedChange(pending.review, s, (action, extra) => run(action, { ...extra, importFlow: true }))
+            ? await applyReviewedChange(pending.review, s, (action, extra) => run(action, { ...extra, importFlow: !operator }))
             : await run(pending.action, {
-                document: pending.action === "import-scenario" ? pending.document : { ...pending.document, dryRun: false },
-                apply: true, quiet: true, importFlow: true,
+                document: ["archives", "recover-browser"].includes(pending.action) ? { ...pending.document, dryRun: false } : pending.document,
+                apply: true, quiet: true, importFlow: pending.action !== "operator-profile",
               });
           if (result && ["IMPORTED", "RESTORED", "ARCHIVED"].includes(result.status)) {
+            if (pending.review) setChanged(true);
             resetImport();
             setText("");
             setFilename("");
@@ -302,6 +368,8 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
         }}>
         {formatLabel && filename && <p className="hint">{filename} · {t(formatLabel)}</p>}
         {s && replacement && <p className="warning">{t("This replaces the current workspace data. Save a backup first if you want to keep a copy.")}</p>}
+        {profileChange && <><p><strong>{profileChange.name}</strong></p>
+          <ul>{profileChange.actions.map((item) => <li key={item.id}>{item.label ?? t(actionLabel(item.id))}</li>)}</ul></>}
         {(pending.action === "archives" || pending.action === "recover-browser") && details && <>
           {after && <p><strong>{after.label}</strong></p>}
           <p>{t("Calendars after import: {count}", { count: details.archiveCount ?? 0 })}</p>
@@ -311,7 +379,7 @@ export function AIConfiguration({ s, run, busy, scope, archives = [], importOnly
           <input type="checkbox" checked={completed} onChange={(e) => setCompleted(e.target.checked)} />
           {t("I confirm these shifts were actually worked")}
         </label>}
-        {pending.action === "import-scenario" && after && <>
+        {["import-scenario", "setup"].includes(pending.action) && after && <>
           <p><strong>{after.label}</strong></p>
           <p>{t("Planning period {start} to {end}", { start: after.calendar.start, end: after.calendar.end })}</p>
           <dl className="config-summary">

@@ -6,11 +6,11 @@ RosterCore generates workforce schedules from declarative rules using a C++20 en
 
 Designed for integration into desktop applications and backend services, RosterCore aims to remain independent of any specific industry. Pharmacies are the initial reference use case, but the model is intended for healthcare, retail, hospitality, manufacturing, and other shift-based workplaces.
 
-**Version 0.7.0** asks where to work on first launch. Create a local workspace at the suggested path or choose another file, open an existing workspace, connect to a shared one, or try the isolated demo. RosterCore remembers the last local workspace. The persistent navigation provides **Calendar**, **People**, **Configuration** and **Archive** in English and Italian.
+**RosterCore 0.8** supports an optional guided operator profile with ordered daily tasks, contextual guides and shared print defaults. A workspace with no profile opens the complete interface. Create a local workspace at the suggested path or choose another file, open an existing workspace, connect to a shared one, or try the isolated demo. RosterCore remembers the last local workspace. The persistent navigation provides **Calendar**, **People**, **Configuration** and **Archive** in English and Italian.
 
 Choose **Import a file** to review a configuration, a typed change, a saved calendar or a workspace backup. A successful import opens the calendar. Restoring a backup into a populated workspace requires confirmation because it replaces the current data.
 
-From **Configuration**, describe the planning rules, copy or download the AI package, and import the JSON reply. Review the native validation and proposed changes before saving. Use a complete scenario for a new workspace and a revisioned, typed change set for updates. AI assistance works with a provider of your choice, without an account or key in RosterCore. See the [scenario guide](AI_SCENARIO_AUTHORING_GUIDE.md), [update guide](AI_SCENARIO_UPDATE_GUIDE.md) and [examples](AI_EXAMPLES/).
+From **Configuration**, describe the planning rules, copy or download the AI package, and import the JSON reply. Review the native validation and proposed changes before saving. Use a complete scenario for a new workspace and a revisioned, typed change set for updates. The same provider-independent exchange is available from the optional operator task. See the [guided workspace instructions](docs/GUIDED_WORKSPACE.md) for setup, print presets, privacy and host configuration. See the [scenario guide](AI_SCENARIO_AUTHORING_GUIDE.md), [update guide](AI_SCENARIO_UPDATE_GUIDE.md) and [examples](AI_EXAMPLES/).
 
 ## Why RosterCore?
 
@@ -123,9 +123,9 @@ HR software remains external to the optimization core. An adapter or host applic
 
 Download the stable desktop installers, portable builds and SHA-256 checksums from [GitHub Releases](https://github.com/ossacolsale/rostercore/releases/latest).
 
-The official packages target Windows 11 x64 and Ubuntu 24.04 LTS x64 or newer. Windows offers a portable `.exe` and an NSIS installer. On Linux, make the AppImage executable and launch it, or install the DEB with `sudo apt install ./rostercore_0.7.0_amd64.deb`. The AppImage requires FUSE or its extract-and-run mode. The desktop packages include the UI, Node/Electron and native engine.
+The official packages target Windows 11 x64 and Ubuntu 24.04 LTS x64 or newer. Windows offers a portable `.exe` and an NSIS installer. On Linux, make the AppImage executable and launch it, or install the DEB with `sudo apt install ./rostercore_VERSION_amd64.deb`. The AppImage requires FUSE or its extract-and-run mode. The desktop packages include the UI, Node/Electron and native engine.
 
-Open **Workspace and backups** from Archive to change workspace, save a local database backup or restore it into a new file. The portable app's file picker starts next to its executable when available. The default workspace lives in the application data directory. An earlier browser workspace can be recovered explicitly from the original browser profile and origin, or moved using its JSON workspace backup. Print profiles and language remain preferences. The native 8 MiB JSON input limit also bounds combined archive operations and imports.
+Open **Workspace and backups** from Archive to change workspace, save a local database backup or restore it into a new file. The default workspace lives in the application data directory. A portable installation can initialize a workspace beside its executable from a reviewed setup. An earlier browser workspace can be recovered explicitly from the original browser profile and origin, or moved using its JSON workspace backup. The workspace stores its operator profile and resource preference. Language and manually saved print variants remain local preferences. The native 8 MiB JSON input limit also bounds combined archive operations and imports.
 
 ### Share a workspace on the LAN
 
