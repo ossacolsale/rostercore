@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — 2026-12-19
+
+- Update Electron and desktop packaging dependencies to address security advisories.
+- Pin GitHub Actions to reviewed commit hashes and strengthen release artifact provenance.
+
 ## 0.8.0 — 2026-12-01
 
 - Guide operators through workspace setup, period selection and calendar generation or recalculation.

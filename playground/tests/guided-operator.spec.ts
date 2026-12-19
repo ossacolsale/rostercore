@@ -67,7 +67,7 @@ test("operator reopens the guided workspace and reviews an AI rule update with a
   const packet = JSON.parse(text);
   expect(packet.request + JSON.stringify(packet.context)).not.toMatch(/Giuseppe|giuseppe/);
   expect(packet.schemaVersion).toBe(2);
-  expect(packet.engineVersion).toBe("0.8.0");
+  expect(packet.engineVersion).toBe("0.8.1");
   expect(packet.planningPeriod).toEqual({ start: scenario.calendar.start, end: scenario.calendar.end });
   expect(packet.context.spacingRules[0].minimumGap).toBe(2);
   const alias = packet.request.match(/rc-person-[a-f0-9]+/)[0];

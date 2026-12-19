@@ -30,16 +30,18 @@ jobs:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: playground/package-lock.json
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         id: cpp-deps
         with:
           path: |
@@ -52,7 +54,7 @@ jobs:
         run: python scripts/bootstrap.py --jobs 3
       - name: Cache installed C++ dependencies
         if: steps.cpp-deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             .deps/ortools
@@ -116,7 +118,7 @@ jobs:
         if: (inputs.mode == 'package' || inputs.mode == 'release') && runner.os == 'Windows'
         working-directory: playground
         run: npm run test:desktop -- ../build/desktop/win-unpacked/RosterCore.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: >-
           (inputs.mode == 'package' || inputs.mode == 'release') &&
           (runner.os == 'Linux' || runner.os == 'Windows')
@@ -128,7 +130,7 @@ jobs:
             build/desktop/*.AppImage
             build/desktop/*.deb
             build/desktop/*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: ci-diagnostics-${{ runner.os }}
@@ -149,9 +151,10 @@ jobs:
       run_id: ${{ steps.source.outputs.run_id }}
       version: ${{ steps.source.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Verify release tag and package provenance
         id: source
         env:
@@ -169,11 +172,14 @@ jobs:
           if [[ -n "$REUSE_RUN_ID" ]]; then
             [[ "$REUSE_RUN_ID" =~ ^[0-9]+$ ]]
             run_id=$REUSE_RUN_ID
-            source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq 'select(.conclusion == "success" and .path == ".github/workflows/ci.yml") | .head_sha')
+            source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+              --jq 'select(.conclusion == "success" and .event == "workflow_dispatch" and .path == ".github/workflows/ci.yml" and .head_repository.full_name == .repository.full_name) | .head_sha')
             [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
-            # None of these files is staged by CMake or electron-builder.
+            git merge-base --is-ancestor "$source_sha" origin/main
+            # Require the same workflow and staged application inputs. The excluded
+            # documentation files are not included by CMake or electron-builder.
             git diff --exit-code "$source_sha" "$GITHUB_SHA" -- . \
-              ':(exclude).github/workflows/ci.yml' ':(exclude)README.md' \
+              ':(exclude)README.md' \
               ':(exclude)AGENTS.md' ':(exclude)CHANGELOG.md'
           fi
           printf 'version=%s\nrun_id=%s\n' "$version" "$run_id" >> "$GITHUB_OUTPUT"
@@ -188,8 +194,10 @@ jobs:
       actions: read
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           github-token: ${{ github.token }}
           run-id: ${{ needs.release-source.outputs.run_id }}

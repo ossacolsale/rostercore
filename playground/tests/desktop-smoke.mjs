@@ -23,6 +23,20 @@ try {
     timeout: 25000,
   });
   const window = await instance.firstWindow();
+  const runtime = await instance.evaluate(({ BrowserWindow }) => ({
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    preferences: BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(),
+  }));
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
+  assert.equal(runtime.electron, manifest.devDependencies.electron);
+  assert.equal(runtime.chrome, "152.0.7977.169");
+  assert.equal(runtime.node, "24.23.0");
+  assert.equal(runtime.preferences.contextIsolation, true);
+  assert.equal(runtime.preferences.nodeIntegration, false);
+  assert.equal(runtime.preferences.sandbox, true);
+  console.log(`Electron ${runtime.electron}, Chromium ${runtime.chrome}, Node ${runtime.node}`);
   await window.getByRole("heading", { name: "Where do you want to work?" }).waitFor();
   assert.equal(await window.evaluate(() => typeof globalThis.rosterCore?.chooseFile), "function");
   assert.equal(await window.evaluate(() => typeof globalThis.require), "undefined");

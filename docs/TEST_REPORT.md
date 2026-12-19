@@ -1,5 +1,11 @@
 # Validation report
 
+## 0.8.1 security maintenance
+
+The full npm dependency audit reported zero vulnerabilities. The locked packaging graph uses Electron 44.12.1, electron-builder 26.18.0, cross-spawn 7.1.1, glob 14.0.9, minimatch 11.0.19 and tar 8.1.10. The builder's unused Squirrel.Windows peer is excluded via the project npm configuration; `npm ls --all` reports that peer as missing. NSIS, portable, AppImage and DEB remain the supported targets.
+
+Local native and frontend builds passed. Eleven of twelve CTest targets passed on the first run; the month-boundary acceptance case reached its solver deadline while builds were running and passed when rerun individually. All eight server/workspace tests and the independent export tests passed using the pinned export-parser environment. Both Linux packages built and passed isolated desktop smoke tests, confirming Electron 44.12.1, Chromium 152.0.7977.169, Node 24.23.0 and the configured renderer restrictions. The release workflow checks those same properties in the Windows payload and reruns the remaining platform regressions.
+
 ## 0.8.0 assignment changes and continuity
 
 The native build passed all 12 CTest targets. The new native cases cover cross-date shift variants, multi-person batches, exact assisted repair, publication replacement, hard violations recorded as facts, historical corrections, triplet replay and continuity across a later archive. HTTP/HTTPS integration passed 8/8 with competing clients, stale review rejection, SQLite reopen and JSON backup/restore of actual-work receipts.

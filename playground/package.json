@@ -1,6 +1,6 @@
 {
   "name": "rostercore",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,11 +27,11 @@
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "5.1.0",
-    "electron": "44.9.3",
-    "electron-builder": "26.15.3",
+    "electron": "44.12.1",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "description": "Workforce scheduling and calendar management",
   "author": "RosterCore contributors <ossacolsale@users.noreply.github.com>",
@@ -40,5 +40,18 @@
   "main": "desktop/main.mjs",
   "engines": {
     "node": ">=22.16.0"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "@electron/asar": "4.3.4",
+      "@electron/universal": "3.0.6",
+      "minimatch": "11.0.19",
+      "tar": "8.1.10",
+      "semver@~7.7.3": "7.8.6"
+    },
+    "node-gyp": {
+      "tar": "8.1.10"
+    },
+    "cross-spawn": "7.1.1"
   }
 }

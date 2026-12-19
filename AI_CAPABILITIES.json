@@ -1,7 +1,7 @@
 {
   "format": "rostercore.ai-capabilities",
   "schemaVersion": 1,
-  "engineVersion": "0.8.0",
+  "engineVersion": "0.8.1",
   "scenarioVersions": [
     1,
     2,
