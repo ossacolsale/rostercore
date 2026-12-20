@@ -56,8 +56,14 @@ test("one calculation action keeps unconfirmed previous days and supports a boun
 
 test("a calendar cell opens a reviewed shift swap and protects a stale preview", async ({ page, request }, info) => {
   const scenario = await example();
-  scenario.calendar.start = "2026-12-01";
-  scenario.calendar.end = "2026-12-04";
+  // Both the browser and the API distinguish planned shifts from past work.
+  // Use a future Tuesday–Friday period, safely away from a timezone boundary.
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 7 + (2 - start.getUTCDay() + 7) % 7);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 3);
+  scenario.calendar.start = start.toISOString().slice(0, 10);
+  scenario.calendar.end = end.toISOString().slice(0, 10);
   await openWorkspace(request, info, scenario);
   const generated = await command(request, "solve", { searchMode: "SINGLE" });
   const saved = generated.workspace.archives[0];
